@@ -117,6 +117,13 @@ html,body{height:100%;font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Not
 /* buttons with text hide on small screens */
 .btn-txt{font-size:11px}
 @media (max-width:900px){.btn-txt{display:none}}
+
+/* ---------- v2: catalog spinner + queue states ---------- */
+.ci-spin{position:absolute;top:4px;right:4px;background:#16203a;color:#cde;
+  font-size:10px;padding:2px 6px;border-radius:8px;border:1px solid #3a466a;
+  pointer-events:none;animation:pulse 1s infinite}
+.cat-item{position:relative}
+@keyframes pulse{50%{opacity:.55}}
 </style>
 </head>
 <body>
@@ -3870,6 +3877,496 @@ html,body{height:100%;font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Not
 
 } )();
 </script>
+<script>( function () {
+
+	// http://en.wikipedia.org/wiki/RGBE_image_format
+
+	class RGBELoader extends THREE.DataTextureLoader {
+
+		constructor( manager ) {
+
+			super( manager );
+			this.type = THREE.UnsignedByteType;
+
+		} // adapted from http://www.graphics.cornell.edu/~bjw/rgbe.html
+
+
+		parse( buffer ) {
+
+			const
+				/* return codes for rgbe routines */
+				//RGBE_RETURN_SUCCESS = 0,
+				RGBE_RETURN_FAILURE = - 1,
+
+				/* default error routine.  change this to change error handling */
+				rgbe_read_error = 1,
+				rgbe_write_error = 2,
+				rgbe_format_error = 3,
+				rgbe_memory_error = 4,
+				rgbe_error = function ( rgbe_error_code, msg ) {
+
+					switch ( rgbe_error_code ) {
+
+						case rgbe_read_error:
+							console.error( 'THREE.RGBELoader Read Error: ' + ( msg || '' ) );
+							break;
+
+						case rgbe_write_error:
+							console.error( 'THREE.RGBELoader Write Error: ' + ( msg || '' ) );
+							break;
+
+						case rgbe_format_error:
+							console.error( 'THREE.RGBELoader Bad File Format: ' + ( msg || '' ) );
+							break;
+
+						default:
+						case rgbe_memory_error:
+							console.error( 'THREE.RGBELoader: Error: ' + ( msg || '' ) );
+
+					}
+
+					return RGBE_RETURN_FAILURE;
+
+				},
+
+				/* offsets to red, green, and blue components in a data (float) pixel */
+				//RGBE_DATA_RED = 0,
+				//RGBE_DATA_GREEN = 1,
+				//RGBE_DATA_BLUE = 2,
+
+				/* number of floats per pixel, use 4 since stored in rgba image format */
+				//RGBE_DATA_SIZE = 4,
+
+				/* flags indicating which fields in an rgbe_header_info are valid */
+				RGBE_VALID_PROGRAMTYPE = 1,
+				RGBE_VALID_FORMAT = 2,
+				RGBE_VALID_DIMENSIONS = 4,
+				NEWLINE = '\n',
+				fgets = function ( buffer, lineLimit, consume ) {
+
+					const chunkSize = 128;
+					lineLimit = ! lineLimit ? 1024 : lineLimit;
+					let p = buffer.pos,
+						i = - 1,
+						len = 0,
+						s = '',
+						chunk = String.fromCharCode.apply( null, new Uint16Array( buffer.subarray( p, p + chunkSize ) ) );
+
+					while ( 0 > ( i = chunk.indexOf( NEWLINE ) ) && len < lineLimit && p < buffer.byteLength ) {
+
+						s += chunk;
+						len += chunk.length;
+						p += chunkSize;
+						chunk += String.fromCharCode.apply( null, new Uint16Array( buffer.subarray( p, p + chunkSize ) ) );
+
+					}
+
+					if ( - 1 < i ) {
+
+						/*for (i=l-1; i>=0; i--) {
+        	byteCode = m.charCodeAt(i);
+        	if (byteCode > 0x7f && byteCode <= 0x7ff) byteLen++;
+        	else if (byteCode > 0x7ff && byteCode <= 0xffff) byteLen += 2;
+        	if (byteCode >= 0xDC00 && byteCode <= 0xDFFF) i--; //trail surrogate
+        }*/
+						if ( false !== consume ) buffer.pos += len + i + 1;
+						return s + chunk.slice( 0, i );
+
+					}
+
+					return false;
+
+				},
+
+				/* minimal header reading.  modify if you want to parse more information */
+				RGBE_ReadHeader = function ( buffer ) {
+
+					// regexes to parse header info fields
+					const magic_token_re = /^#\?(\S+)/,
+						gamma_re = /^\s*GAMMA\s*=\s*(\d+(\.\d+)?)\s*$/,
+						exposure_re = /^\s*EXPOSURE\s*=\s*(\d+(\.\d+)?)\s*$/,
+						format_re = /^\s*FORMAT=(\S+)\s*$/,
+						dimensions_re = /^\s*\-Y\s+(\d+)\s+\+X\s+(\d+)\s*$/,
+						// RGBE format header struct
+						header = {
+							valid: 0,
+
+							/* indicate which fields are valid */
+							string: '',
+
+							/* the actual header string */
+							comments: '',
+
+							/* comments found in header */
+							programtype: 'RGBE',
+
+							/* listed at beginning of file to identify it after "#?". defaults to "RGBE" */
+							format: '',
+
+							/* RGBE format, default 32-bit_rle_rgbe */
+							gamma: 1.0,
+
+							/* image has already been gamma corrected with given gamma. defaults to 1.0 (no correction) */
+							exposure: 1.0,
+
+							/* a value of 1.0 in an image corresponds to <exposure> watts/steradian/m^2. defaults to 1.0 */
+							width: 0,
+							height: 0
+							/* image dimensions, width/height */
+
+						};
+					let line, match;
+
+					if ( buffer.pos >= buffer.byteLength || ! ( line = fgets( buffer ) ) ) {
+
+						return rgbe_error( rgbe_read_error, 'no header found' );
+
+					}
+					/* if you want to require the magic token then uncomment the next line */
+
+
+					if ( ! ( match = line.match( magic_token_re ) ) ) {
+
+						return rgbe_error( rgbe_format_error, 'bad initial token' );
+
+					}
+
+					header.valid |= RGBE_VALID_PROGRAMTYPE;
+					header.programtype = match[ 1 ];
+					header.string += line + '\n';
+
+					while ( true ) {
+
+						line = fgets( buffer );
+						if ( false === line ) break;
+						header.string += line + '\n';
+
+						if ( '#' === line.charAt( 0 ) ) {
+
+							header.comments += line + '\n';
+							continue; // comment line
+
+						}
+
+						if ( match = line.match( gamma_re ) ) {
+
+							header.gamma = parseFloat( match[ 1 ], 10 );
+
+						}
+
+						if ( match = line.match( exposure_re ) ) {
+
+							header.exposure = parseFloat( match[ 1 ], 10 );
+
+						}
+
+						if ( match = line.match( format_re ) ) {
+
+							header.valid |= RGBE_VALID_FORMAT;
+							header.format = match[ 1 ]; //'32-bit_rle_rgbe';
+
+						}
+
+						if ( match = line.match( dimensions_re ) ) {
+
+							header.valid |= RGBE_VALID_DIMENSIONS;
+							header.height = parseInt( match[ 1 ], 10 );
+							header.width = parseInt( match[ 2 ], 10 );
+
+						}
+
+						if ( header.valid & RGBE_VALID_FORMAT && header.valid & RGBE_VALID_DIMENSIONS ) break;
+
+					}
+
+					if ( ! ( header.valid & RGBE_VALID_FORMAT ) ) {
+
+						return rgbe_error( rgbe_format_error, 'missing format specifier' );
+
+					}
+
+					if ( ! ( header.valid & RGBE_VALID_DIMENSIONS ) ) {
+
+						return rgbe_error( rgbe_format_error, 'missing image size specifier' );
+
+					}
+
+					return header;
+
+				},
+				RGBE_ReadPixels_RLE = function ( buffer, w, h ) {
+
+					const scanline_width = w;
+
+					if ( // run length encoding is not allowed so read flat
+						scanline_width < 8 || scanline_width > 0x7fff || // this file is not run length encoded
+      2 !== buffer[ 0 ] || 2 !== buffer[ 1 ] || buffer[ 2 ] & 0x80 ) {
+
+						// return the flat buffer
+						return new Uint8Array( buffer );
+
+					}
+
+					if ( scanline_width !== ( buffer[ 2 ] << 8 | buffer[ 3 ] ) ) {
+
+						return rgbe_error( rgbe_format_error, 'wrong scanline width' );
+
+					}
+
+					const data_rgba = new Uint8Array( 4 * w * h );
+
+					if ( ! data_rgba.length ) {
+
+						return rgbe_error( rgbe_memory_error, 'unable to allocate buffer space' );
+
+					}
+
+					let offset = 0,
+						pos = 0;
+					const ptr_end = 4 * scanline_width;
+					const rgbeStart = new Uint8Array( 4 );
+					const scanline_buffer = new Uint8Array( ptr_end );
+					let num_scanlines = h; // read in each successive scanline
+
+					while ( num_scanlines > 0 && pos < buffer.byteLength ) {
+
+						if ( pos + 4 > buffer.byteLength ) {
+
+							return rgbe_error( rgbe_read_error );
+
+						}
+
+						rgbeStart[ 0 ] = buffer[ pos ++ ];
+						rgbeStart[ 1 ] = buffer[ pos ++ ];
+						rgbeStart[ 2 ] = buffer[ pos ++ ];
+						rgbeStart[ 3 ] = buffer[ pos ++ ];
+
+						if ( 2 != rgbeStart[ 0 ] || 2 != rgbeStart[ 1 ] || ( rgbeStart[ 2 ] << 8 | rgbeStart[ 3 ] ) != scanline_width ) {
+
+							return rgbe_error( rgbe_format_error, 'bad rgbe scanline format' );
+
+						} // read each of the four channels for the scanline into the buffer
+						// first red, then green, then blue, then exponent
+
+
+						let ptr = 0,
+							count;
+
+						while ( ptr < ptr_end && pos < buffer.byteLength ) {
+
+							count = buffer[ pos ++ ];
+							const isEncodedRun = count > 128;
+							if ( isEncodedRun ) count -= 128;
+
+							if ( 0 === count || ptr + count > ptr_end ) {
+
+								return rgbe_error( rgbe_format_error, 'bad scanline data' );
+
+							}
+
+							if ( isEncodedRun ) {
+
+								// a (encoded) run of the same value
+								const byteValue = buffer[ pos ++ ];
+
+								for ( let i = 0; i < count; i ++ ) {
+
+									scanline_buffer[ ptr ++ ] = byteValue;
+
+								} //ptr += count;
+
+							} else {
+
+								// a literal-run
+								scanline_buffer.set( buffer.subarray( pos, pos + count ), ptr );
+								ptr += count;
+								pos += count;
+
+							}
+
+						} // now convert data from buffer into rgba
+						// first red, then green, then blue, then exponent (alpha)
+
+
+						const l = scanline_width; //scanline_buffer.byteLength;
+
+						for ( let i = 0; i < l; i ++ ) {
+
+							let off = 0;
+							data_rgba[ offset ] = scanline_buffer[ i + off ];
+							off += scanline_width; //1;
+
+							data_rgba[ offset + 1 ] = scanline_buffer[ i + off ];
+							off += scanline_width; //1;
+
+							data_rgba[ offset + 2 ] = scanline_buffer[ i + off ];
+							off += scanline_width; //1;
+
+							data_rgba[ offset + 3 ] = scanline_buffer[ i + off ];
+							offset += 4;
+
+						}
+
+						num_scanlines --;
+
+					}
+
+					return data_rgba;
+
+				};
+
+			const RGBEByteToRGBFloat = function ( sourceArray, sourceOffset, destArray, destOffset ) {
+
+				const e = sourceArray[ sourceOffset + 3 ];
+				const scale = Math.pow( 2.0, e - 128.0 ) / 255.0;
+				destArray[ destOffset + 0 ] = sourceArray[ sourceOffset + 0 ] * scale;
+				destArray[ destOffset + 1 ] = sourceArray[ sourceOffset + 1 ] * scale;
+				destArray[ destOffset + 2 ] = sourceArray[ sourceOffset + 2 ] * scale;
+
+			};
+
+			const RGBEByteToRGBHalf = function ( sourceArray, sourceOffset, destArray, destOffset ) {
+
+				const e = sourceArray[ sourceOffset + 3 ];
+				const scale = Math.pow( 2.0, e - 128.0 ) / 255.0;
+				destArray[ destOffset + 0 ] = THREE.DataUtils.toHalfFloat( sourceArray[ sourceOffset + 0 ] * scale );
+				destArray[ destOffset + 1 ] = THREE.DataUtils.toHalfFloat( sourceArray[ sourceOffset + 1 ] * scale );
+				destArray[ destOffset + 2 ] = THREE.DataUtils.toHalfFloat( sourceArray[ sourceOffset + 2 ] * scale );
+
+			};
+
+			const byteArray = new Uint8Array( buffer );
+			byteArray.pos = 0;
+			const rgbe_header_info = RGBE_ReadHeader( byteArray );
+
+			if ( RGBE_RETURN_FAILURE !== rgbe_header_info ) {
+
+				const w = rgbe_header_info.width,
+					h = rgbe_header_info.height,
+					image_rgba_data = RGBE_ReadPixels_RLE( byteArray.subarray( byteArray.pos ), w, h );
+
+				if ( RGBE_RETURN_FAILURE !== image_rgba_data ) {
+
+					let data, format, type;
+					let numElements;
+
+					switch ( this.type ) {
+
+						case THREE.UnsignedByteType:
+							data = image_rgba_data;
+							format = THREE.RGBEFormat; // handled as THREE.RGBAFormat in shaders
+
+							type = THREE.UnsignedByteType;
+							break;
+
+						case THREE.FloatType:
+							numElements = image_rgba_data.length / 4 * 3;
+							const floatArray = new Float32Array( numElements );
+
+							for ( let j = 0; j < numElements; j ++ ) {
+
+								RGBEByteToRGBFloat( image_rgba_data, j * 4, floatArray, j * 3 );
+
+							}
+
+							data = floatArray;
+							format = THREE.RGBFormat;
+							type = THREE.FloatType;
+							break;
+
+						case THREE.HalfFloatType:
+							numElements = image_rgba_data.length / 4 * 3;
+							const halfArray = new Uint16Array( numElements );
+
+							for ( let j = 0; j < numElements; j ++ ) {
+
+								RGBEByteToRGBHalf( image_rgba_data, j * 4, halfArray, j * 3 );
+
+							}
+
+							data = halfArray;
+							format = THREE.RGBFormat;
+							type = THREE.HalfFloatType;
+							break;
+
+						default:
+							console.error( 'THREE.RGBELoader: unsupported type: ', this.type );
+							break;
+
+					}
+
+					return {
+						width: w,
+						height: h,
+						data: data,
+						header: rgbe_header_info.string,
+						gamma: rgbe_header_info.gamma,
+						exposure: rgbe_header_info.exposure,
+						format: format,
+						type: type
+					};
+
+				}
+
+			}
+
+			return null;
+
+		}
+
+		setDataType( value ) {
+
+			this.type = value;
+			return this;
+
+		}
+
+		load( url, onLoad, onProgress, onError ) {
+
+			function onLoadCallback( texture, texData ) {
+
+				switch ( texture.type ) {
+
+					case THREE.UnsignedByteType:
+						texture.encoding = THREE.RGBEEncoding;
+						texture.minFilter = THREE.NearestFilter;
+						texture.magFilter = THREE.NearestFilter;
+						texture.generateMipmaps = false;
+						texture.flipY = true;
+						break;
+
+					case THREE.FloatType:
+						texture.encoding = THREE.LinearEncoding;
+						texture.minFilter = THREE.LinearFilter;
+						texture.magFilter = THREE.LinearFilter;
+						texture.generateMipmaps = false;
+						texture.flipY = true;
+						break;
+
+					case THREE.HalfFloatType:
+						texture.encoding = THREE.LinearEncoding;
+						texture.minFilter = THREE.LinearFilter;
+						texture.magFilter = THREE.LinearFilter;
+						texture.generateMipmaps = false;
+						texture.flipY = true;
+						break;
+
+				}
+
+				if ( onLoad ) onLoad( texture, texData );
+
+			}
+
+			return super.load( url, onLoadCallback, onProgress, onError );
+
+		}
+
+	}
+
+	THREE.RGBELoader = RGBELoader;
+
+} )();
+</script>
 <script>/** @license
  *
  * jsPDF - PDF Document creation from JavaScript
@@ -4335,6 +4832,7 @@ const ITEMS={};CATALOG.forEach(c=>c.items.forEach(i=>{i.cat=c.cat;ITEMS[i.id]=i}
 
 /* ---------- Basic three.js scene ---------- */
 let scene,camera,renderer,raycaster,mouseV;
+let pmremGenerator=null,ambLight=null;   // HDRI pipeline + ambient (reduced when HDRI active)
 let room={w:8,d:10,h:3};
 let floorMesh,walls=[],ceilMesh;
 let items=[];          // {mesh, id, name, color, rot, scale, mount}
@@ -4359,29 +4857,16 @@ function initScene(){
   renderer.physicallyCorrectLights=true;
   raycaster=new THREE.Raycaster();mouseV=new THREE.Vector2();
 
-  // environment map for realistic reflections (procedural sky->floor gradient)
-  // simple equirect DataTexture: stable in all three.js versions (PMREM breaks in r128 headless)
-  (function(){
-    const EW=64,EH=32,data=new Uint8Array(EW*EH*4);
-    for(let y=0;y<EH;y++)for(let x=0;x<EW;x++){
-      const t=y/EH;                          // 0 = up, 1 = down
-      let r,g,b;
-      if(t<.5){const k=t*2;                  // sky: top blue -> horizon light
-        r=115+((.85*255-115)*k)|0; g=158+((.88*255-158)*k)|0; b=217+((.92*255-217)*k)|0;
-      }else{const k=(t-.5)*2;                // below horizon: light -> warm floor
-        r=(.85*255*(1-k)+70*k)|0; g=(.88*255*(1-k)+58*k)|0; b=(.92*255*(1-k)+48*k)|0;
-      }
-      const i=(y*EW+x)*4;data[i]=r;data[i+1]=g;data[i+2]=b;data[i+3]=255;
-    }
-    const dt=new THREE.DataTexture(data,EW,EH,THREE.RGBAFormat);
-    dt.mapping=THREE.EquirectangularReflectionMapping;
-    dt.magFilter=THREE.LinearFilter;dt.minFilter=THREE.LinearFilter;
-    dt.needsUpdate=true;
-    scene.environment=dt;
-  })();
-  ENV_INTENSITY=.55;
+  // HDRI environment (realism): PMREMGenerator + lazy RGBELoader presets.
+  // Initial env = 'day' preset (theme apply switches it — see hdriEnvironment.js)
+  pmremGenerator=new THREE.PMREMGenerator(renderer);
+  pmremGenerator.compileEquirectangularShader();
+  hdriApply('day');
+  ENV_INTENSITY=.9;
 
+  // warm key + hemi fill + subtle rim = interior feel
   scene.add(new THREE.HemisphereLight(0xfff4e0,0x8a7a68,.55));
+  ambLight=new THREE.HemisphereLight(0xffffff,0x99a0b0,.35);scene.add(ambLight);
   const sun=new THREE.DirectionalLight(0xfff2dd,2.6);
   sun.position.set(12,18,8);sun.castShadow=true;
   sun.shadow.mapSize.set(IS_MOBILE?1024:2048,IS_MOBILE?1024:2048);
@@ -4391,6 +4876,8 @@ function initScene(){
   scene.add(sun);
   const fill=new THREE.DirectionalLight(0xbcd4ff,.8);
   fill.position.set(-10,12,-8);scene.add(fill);
+  const rim=new THREE.DirectionalLight(0xdfe8ff,.35);   // subtle rim for depth
+  rim.position.set(-6,9,10);scene.add(rim);
 
   // ground outside (grass)
   const gtex=tex('grass',(x,w,h)=>{
@@ -4530,6 +5017,11 @@ function applyTheme(th){
   wallColor=th.wall;ceilColor=th.ceil;floorColor=th.floor;
   floorType=th.floorType;wallType=th.wallType;
   buildRoom();syncUI();refreshItemsTint();pushUndo();
+  if(typeof hdriForTheme==='function'){
+    const k={'warm':'warm','nordic':'soft','modern':'day','royal':'warm','loft':'evening',
+             'sage':'day','ocean':'day','sunset':'evening'}[th.id]||'day';
+    hdriApply(k);
+  }
   toast(T('apply')+': '+(LANG==='en'?th.n:th.nG)+' ✓');
 }
 /* re-tint items' custom-colored parts to match new ambience subtly (keeps realism) */
@@ -4592,58 +5084,69 @@ function renderThemes(){
   });
 }
 
-/* ============ REAL MODEL CATALOG (CC0 GLB, grab3d.com) ============ */
-/* dims = real size in cm (W x D x H), measured from runtime bounding box. */
+/* ============ REAL MODEL CATALOG v2 (Poly Haven CC0 + grab3d CC0) ============ */
+/* dims = real size cm (W×D×H) from runtime bounding box. src: polyhaven|grab3d */
 const MODEL_CATALOG=[
- {id:'sofa',n:'સોફા (3-સીટર)',nEN:'3-Seater Sofa',cat:'લિવિંગ',catEN:'Living',file:'sofa.glb',dims:[202,90,89],mount:'floor',price:0},
- {id:'corner-sofa',n:'એલ-શેપ્ડ સોફા',nEN:'L-Shaped Sofa',cat:'લિવિંગ',catEN:'Living',file:'corner-sofa.glb',dims:[260,180,84],mount:'floor',price:0},
- {id:'chesterfield',n:'ચેસ્ટરફિલ્ડ સોફા',nEN:'Chesterfield Sofa',cat:'લિવિંગ',catEN:'Living',file:'chesterfield-sofa.glb',dims:[210,91,76],mount:'floor',price:0},
- {id:'armchair',n:'એર્મચેર',nEN:'Armchair',cat:'લિવિંગ',catEN:'Living',file:'armchair.glb',dims:[79,79,78],mount:'floor',price:0},
- {id:'coffee-table',n:'કોફી ટેબલ',nEN:'Coffee Table',cat:'લિવિંગ',catEN:'Living',file:'coffee-table.glb',dims:[110,60,42],mount:'floor',price:0},
- {id:'tv-stand',n:'ટીવી યુનિટ',nEN:'TV Unit',cat:'લિવિંગ',catEN:'Living',file:'tv-stand.glb',dims:[162,47,88],mount:'floor',price:0},
- {id:'bookshelf',n:'બુકશેલ્ફ',nEN:'Bookshelf',cat:'લિવિંગ',catEN:'Living',file:'bookshelf.glb',dims:[82,31,180],mount:'floor',price:0},
- {id:'floor-lamp',n:'ફ્લોર લેમ્પ',nEN:'Floor Lamp',cat:'લિવિંગ',catEN:'Living',file:'floor-lamp.glb',dims:[51,59,160],mount:'floor',price:0},
- {id:'pouf',n:'પોફ (બેસિંગ)',nEN:'Knitted Pouf',cat:'લિવિંગ',catEN:'Living',file:'pouf.glb',dims:[52,52,40],mount:'floor',price:0},
- {id:'rug',n:'કાર્પેટ',nEN:'Area Rug',cat:'લિવિંગ',catEN:'Living',file:'rug.glb',dims:[215,140,1],mount:'floor',price:0},
- {id:'bed',n:'ડબલ બેડ',nEN:'Double Bed',cat:'બેડરૂમ',catEN:'Bedroom',file:'bed.glb',dims:[180,214,112],mount:'floor',price:0},
- {id:'single-bed',n:'સિંગલ બેડ',nEN:'Single Bed',cat:'બેડરૂમ',catEN:'Bedroom',file:'single-bed.glb',dims:[105,220,100],mount:'floor',price:0},
- {id:'canopy-bed',n:'કેનોપી બેડ',nEN:'Canopy Bed',cat:'બેડરૂમ',catEN:'Bedroom',file:'canopy-bed.glb',dims:[200,244,219],mount:'floor',price:0},
- {id:'wardrobe',n:'અલમારી',nEN:'Wardrobe',cat:'બેડરૂમ',catEN:'Bedroom',file:'wardrobe.glb',dims:[104,62,190],mount:'floor',price:0},
- {id:'nightstand',n:'નાઈટસ્ટેન્ડ',nEN:'Nightstand',cat:'બેડરૂમ',catEN:'Bedroom',file:'nightstand.glb',dims:[48,43,56],mount:'floor',price:0},
- {id:'dresser',n:'ડ્રેસર',nEN:'Dresser',cat:'બેડરૂમ',catEN:'Bedroom',file:'dresser.glb',dims:[92,49,92],mount:'floor',price:0},
- {id:'vanity-table',n:'ડ્રેસિંગ ટેબલ',nEN:'Vanity Table',cat:'બેડરૂમ',catEN:'Bedroom',file:'vanity-table.glb',dims:[100,46,152],mount:'floor',price:0},
- {id:'full-mirror',n:'ફુલ-લેન્થ અરીસો',nEN:'Full-Length Mirror',cat:'બેડરૂમ',catEN:'Bedroom',file:'full-length-mirror.glb',dims:[62,62,171],mount:'floor',price:0},
- {id:'dining-table',n:'ડાઇનિંગ ટેબલ (6-સીટર)',nEN:'6-Seater Dining Table',cat:'ડાઇનિંગ-કિચન',catEN:'Dining-Kitchen',file:'dining-table.glb',dims:[161,90,76],mount:'floor',price:0},
- {id:'dining-chair',n:'ડાઇનિંગ ખુરશી',nEN:'Dining Chair',cat:'ડાઇનિંગ-કિચન',catEN:'Dining-Kitchen',file:'dining-chair.glb',dims:[47,48,91],mount:'floor',price:0},
- {id:'kitchen-counter',n:'કિચન કાઉન્ટર',nEN:'Kitchen Counter',cat:'ડાઇનિંગ-કિચન',catEN:'Dining-Kitchen',file:'kitchen-counter.glb',dims:[82,65,125],mount:'floor',price:0},
- {id:'kitchen-island',n:'કિચન આઇલેન્ડ',nEN:'Kitchen Island',cat:'ડાઇનિંગ-કિચન',catEN:'Dining-Kitchen',file:'kitchen-island.glb',dims:[184,96,112],mount:'floor',price:0},
- {id:'kitchen-sink',n:'કિચન સિંક',nEN:'Kitchen Sink',cat:'ડાઇનિંગ-કિચન',catEN:'Dining-Kitchen',file:'kitchen-sink.glb',dims:[82,67,123],mount:'floor',price:0},
- {id:'bar-stool',n:'બાર સ્ટૂલ',nEN:'Bar Stool',cat:'ડાઇનિંગ-કિચન',catEN:'Dining-Kitchen',file:'bar-stool.glb',dims:[50,50,78],mount:'floor',price:0},
- {id:'bench',n:'ડાઇનિંગ બેન્ચ',nEN:'Dining Bench',cat:'ડાઇનિંગ-કિચન',catEN:'Dining-Kitchen',file:'bench.glb',dims:[120,36,48],mount:'floor',price:0},
- {id:'round-table',n:'રાઉન્ડ ટેબલ',nEN:'Round Pedestal Table',cat:'ડાઇનિંગ-કિચન',catEN:'Dining-Kitchen',file:'round-table.glb',dims:[105,105,75],mount:'floor',price:0},
- {id:'toilet',n:'શૌચાલય',nEN:'Toilet',cat:'બાથ',catEN:'Bath',file:'toilet.glb',dims:[38,64,81],mount:'floor',price:0},
- {id:'bathtub',n:'બાથટબ',nEN:'Bathtub',cat:'બાથ',catEN:'Bath',file:'bathtub.glb',dims:[170,96,92],mount:'floor',price:0},
- {id:'shower-cabin',n:'શાવર એન્ક્લોઝ',nEN:'Shower Cabin',cat:'બાથ',catEN:'Bath',file:'shower-cabin.glb',dims:[91,93,202],mount:'floor',price:0},
- {id:'bathroom-sink',n:'વોશ બેસિન',nEN:'Bathroom Sink',cat:'બાથ',catEN:'Bath',file:'bathroom-sink.glb',dims:[84,55,177],mount:'floor',price:0},
- {id:'bathroom-mirror',n:'બાથરૂમ અરીસો',nEN:'Bathroom Mirror',cat:'બાથ',catEN:'Bath',file:'bathroom-mirror.glb',dims:[90,14,90],mount:'wall',wallY:1.6,price:0},
- {id:'office-desk',n:'ઓફિસ ડેસ્ક',nEN:'Office Desk',cat:'ઓફિસ',catEN:'Office',file:'office-desk.glb',dims:[160,80,74],mount:'floor',price:0},
- {id:'office-chair',n:'ઓફિસ ચેર',nEN:'Office Chair',cat:'ઓફિસ',catEN:'Office',file:'office-chair.glb',dims:[70,67,108],mount:'floor',price:0},
- {id:'meeting-table',n:'મીટિંગ ટેબલ',nEN:'Meeting Table',cat:'ઓફિસ',catEN:'Office',file:'meeting-table.glb',dims:[240,110,75],mount:'floor',price:0},
- {id:'desk-lamp',n:'ડેસ્ક લેમ્પ',nEN:'Desk Lamp',cat:'ઓફિસ',catEN:'Office',file:'desk-lamp.glb',dims:[22,60,55],mount:'floor',price:0},
- {id:'filing-cabinet',n:'ફાઇલિંગ કેબિનેટ',nEN:'Filing Cabinet',cat:'ઓફિસ',catEN:'Office',file:'filing-cabinet.glb',dims:[47,81,132],mount:'floor',price:0},
- {id:'chandelier',n:'ઝુમ્મર',nEN:'Chandelier',cat:'લાઇટિંગ',catEN:'Lighting',file:'chandelier.glb',dims:[70,61,68],mount:'ceiling',price:0},
- {id:'ceiling-lamp',n:'સીલિંગ લેમ્પ',nEN:'Ceiling Lamp',cat:'લાઇટિંગ',catEN:'Lighting',file:'ceiling-lamp.glb',dims:[42,42,79],mount:'ceiling',price:0},
- {id:'ceiling-fan',n:'સીલિંગ ફાન',nEN:'Ceiling Fan',cat:'લાઇટિંગ',catEN:'Lighting',file:'ceiling-fan.glb',dims:[103,103,60],mount:'ceiling',price:0},
- {id:'table-lamp',n:'ટેબલ લેમ્પ',nEN:'Table Lamp',cat:'લાઇટિંગ',catEN:'Lighting',file:'table-lamp.glb',dims:[35,63,45],mount:'floor',price:0},
- {id:'wagon-chandelier',n:'વેગન-વ્હીલ ઝુમ્મર',nEN:'Wagon Wheel Chandelier',cat:'લાઇટિંગ',catEN:'Lighting',file:'tavern-chandelier.glb',dims:[89,89,127],mount:'ceiling',price:0},
- {id:'wall-clock',n:'દિવાલ ઘડિયાળ',nEN:'Wall Clock',cat:'વોલ-ડેકોર',catEN:'Wall-Decor',file:'wall-clock.glb',dims:[30,4,30],mount:'wall',wallY:1.7,price:0},
- {id:'curtains',n:'પરદા',nEN:'Curtains',cat:'વોલ-ડેકોર',catEN:'Wall-Decor',file:'curtains.glb',dims:[205,19,236],mount:'wall',price:0},
- {id:'wall-art',n:'વોલ આર્ટ સેટ',nEN:'Wall Art Set',cat:'વોલ-ડેકોર',catEN:'Wall-Decor',file:'wall-art.glb',dims:[142,3,47],mount:'wall',wallY:1.5,price:0},
- {id:'fireplace',n:'ફાયરપ્લેસ',nEN:'Fireplace',cat:'વોલ-ડેકોર',catEN:'Wall-Decor',file:'fireplace.glb',dims:[140,62,131],mount:'floor',price:0},
- {id:'bathroom-cabinet',n:'વોલ કેબિનેટ',nEN:'Wall Cabinet',cat:'વોલ-ડેકોર',catEN:'Wall-Decor',file:'bathroom-cabinet.glb',dims:[43,37,155],mount:'wall',wallY:1.5,price:0},
- {id:'cork-board',n:'કોર્ક બોર્ડ',nEN:'Cork Board',cat:'વોલ-ડેકોર',catEN:'Wall-Decor',file:'cork-board.glb',dims:[90,6,60],mount:'wall',wallY:1.4,price:0},
+ {id:'ph-sofa-classic',n:'સોફા (ક્લાસિક)',nEN:'Sofa (Classic)',cat:'લિવિંગ',catEN:'Living',file:'ph/Sofa_01/Sofa_01_2k.gltf',dims:[157,66,80],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-sofa-dark',n:'સોફા (ડાર્ક)',nEN:'Sofa (Dark)',cat:'લિવિંગ',catEN:'Living',file:'ph/sofa_02/sofa_02_2k.gltf',dims:[181,82,71],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-sofa-lshape',n:'એલ-શેપ્ડ સોફા',nEN:'L-Shaped Sofa',cat:'લિવિંગ',catEN:'Living',file:'ph/sofa_03/sofa_03_2k.gltf',dims:[273,92,112],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-armchair',n:'એર્મચેર',nEN:'Armchair',cat:'લિવિંગ',catEN:'Living',file:'ph/ArmChair_01/ArmChair_01_2k.gltf',dims:[85,77,106],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-greenchair',n:'ગ્રીન ચેર',nEN:'Green Chair',cat:'લિવિંગ',catEN:'Living',file:'ph/GreenChair_01/GreenChair_01_2k.gltf',dims:[67,66,106],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-lounge-chair',n:'લાઉન્જ ચેર',nEN:'Lounge Chair',cat:'લિવિંગ',catEN:'Living',file:'ph/mid_century_lounge_chair/mid_century_lounge_chair_1k.gltf',dims:[101,119,117],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-modern-armchair',n:'મોડર્ન એર્મચેર',nEN:'Modern Armchair',cat:'લિવિંગ',catEN:'Living',file:'ph/modern_arm_chair_01/modern_arm_chair_01_1k.gltf',dims:[82,99,102],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-coffee-wood',n:'કોફી ટેબલ (લાકડું)',nEN:'Coffee Table (Wood)',cat:'લિવિંગ',catEN:'Living',file:'ph/CoffeeTable_01/CoffeeTable_01_2k.gltf',dims:[154,97,52],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-coffee-modern',n:'કોફી ટેબલ (મોડર્ન)',nEN:'Coffee Table (Modern)',cat:'લિવિંગ',catEN:'Living',file:'ph/modern_coffee_table_01/modern_coffee_table_01_2k.gltf',dims:[60,120,39],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-coffee-round',n:'રાઉન્ડ કોફી ટેબલ',nEN:'Round Coffee Table',cat:'લિવિંગ',catEN:'Living',file:'ph/coffee_table_round_01/coffee_table_round_01_1k.gltf',dims:[130,130,49],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-coffee-industrial',n:'ઇન્ડસ્ટ્રિયલ કોફી ટેબલ',nEN:'Industrial Coffee Table',cat:'લિવિંગ',catEN:'Living',file:'ph/industrial_coffee_table/industrial_coffee_table_1k.gltf',dims:[78,76,64],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-ottoman',n:'ઓટોમન',nEN:'Ottoman',cat:'લિવિંગ',catEN:'Living',file:'ph/Ottoman_01/Ottoman_01_2k.gltf',dims:[88,62,62],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-shelf-tall',n:'શેલ્ફ (ટાલ)',nEN:'Shelf (Tall)',cat:'લિવિંગ',catEN:'Living',file:'ph/Shelf_01/Shelf_01_2k.gltf',dims:[100,26,208],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-bookshelf',n:'બુકશેલ્ફ (વુડન)',nEN:'Bookshelf (Wooden)',cat:'લિવિંગ',catEN:'Living',file:'ph/wooden_bookshelf_worn/wooden_bookshelf_worn_1k.gltf',dims:[137,58,206],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-gothic-bed',n:'ગોથિક બેડ',nEN:'Gothic Bed',cat:'બેડરૂમ',catEN:'Bedroom',file:'ph/GothicBed_01/GothicBed_01_2k.gltf',dims:[149,204,153],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-bed-frame',n:'સિંગલ બેડ ફ્રેમ',nEN:'Single Bed Frame',cat:'બેડરૂમ',catEN:'Bedroom',file:'ph/old_bed_frame/old_bed_frame_1k.gltf',dims:[90,200,120],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-day-bed',n:'ડે-બેડ',nEN:'Day Bed',cat:'બેડરૂમ',catEN:'Bedroom',file:'ph/vintage_day_bed/vintage_day_bed_1k.gltf',dims:[197,86,113],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-nightstand',n:'નાઈટસ્ટેન્ડ',nEN:'Nightstand',cat:'બેડરૂમ',catEN:'Bedroom',file:'ph/ClassicNightstand_01/ClassicNightstand_01_2k.gltf',dims:[57,42,70],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-cabinet',n:'કેબિનેટ',nEN:'Cabinet',cat:'બેડરૂમ',catEN:'Bedroom',file:'ph/GothicCabinet_01/GothicCabinet_01_2k.gltf',dims:[172,113,236],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-commode',n:'કોમોડ',nEN:'Commode',cat:'બેડરૂમ',catEN:'Bedroom',file:'ph/GothicCommode_01/GothicCommode_01_2k.gltf',dims:[120,58,121],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-drawer-cabinet',n:'ડ્રોર કેબિનેટ',nEN:'Drawer Cabinet',cat:'બેડરૂમ',catEN:'Bedroom',file:'ph/drawer_cabinet/drawer_cabinet_2k.gltf',dims:[114,49,188],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-vintage-cabinet',n:'વિન્ટેજ કેબિનેટ',nEN:'Vintage Cabinet',cat:'બેડરૂમ',catEN:'Bedroom',file:'ph/vintage_cabinet_01/vintage_cabinet_01_2k.gltf',dims:[202,67,224],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-mirror',n:'અલંકૃત અરીસો',nEN:'Ornate Mirror',cat:'બેડરૂમ',catEN:'Bedroom',file:'ph/ornate_mirror_01/ornate_mirror_01_2k.gltf',dims:[49,3,74],mount:'wall',wallY:1.5,price:0,src:'polyhaven'},
+ {id:'ph-dining-table',n:'ડાઇનિંગ ટેબલ',nEN:'Dining Table',cat:'ડાઇનિંગ-કિચન',catEN:'Dining-Kitchen',file:'ph/dining_table/dining_table_1k.gltf',dims:[226,139,88],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-wood-table',n:'લાકડાનું ટેબલ',nEN:'Wooden Table',cat:'ડાઇનિંગ-કિચન',catEN:'Dining-Kitchen',file:'ph/WoodenTable_01/WoodenTable_01_2k.gltf',dims:[180,66,55],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-wood-table-s',n:'લાકડાનું ટેબલ (નાનું)',nEN:'Wooden Table (Small)',cat:'ડાઇનિંગ-કિચન',catEN:'Dining-Kitchen',file:'ph/WoodenTable_03/WoodenTable_03_2k.gltf',dims:[133,57,83],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-wood-chair',n:'લાકડાની ખુરશી',nEN:'Wooden Chair',cat:'ડાઇનિંગ-કિચન',catEN:'Dining-Kitchen',file:'ph/WoodenChair_01/WoodenChair_01_2k.gltf',dims:[69,66,227],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-dining-chair',n:'ડાઇનિંગ ખુરશી',nEN:'Dining Chair',cat:'ડાઇનિંગ-કિચન',catEN:'Dining-Kitchen',file:'ph/dining_chair_02/dining_chair_02_2k.gltf',dims:[43,58,97],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-school-chair',n:'સ્કૂલ ખુરશી',nEN:'School Chair',cat:'ડાઇનિંગ-કિચન',catEN:'Dining-Kitchen',file:'ph/SchoolChair_01/SchoolChair_01_2k.gltf',dims:[57,68,101],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-bar-chair',n:'બાર ખુરશી',nEN:'Bar Chair',cat:'ડાઇનિંગ-કિચન',catEN:'Dining-Kitchen',file:'ph/bar_chair_round_01/bar_chair_round_01_1k.gltf',dims:[48,49,75],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-tea-table',n:'ચાયનીઝ ટી ટેબલ',nEN:'Chinese Tea Table',cat:'ડાઇનિંગ-કિચન',catEN:'Dining-Kitchen',file:'ph/chinese_tea_table/chinese_tea_table_1k.gltf',dims:[84,84,50],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-bench',n:'પેઇન્ટેડ બેન્ચ',nEN:'Painted Bench',cat:'ડાઇનિંગ-કિચન',catEN:'Dining-Kitchen',file:'ph/painted_wooden_bench/painted_wooden_bench_1k.gltf',dims:[116,50,89],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-office-desk',n:'મેટલ ઓફિસ ડેસ્ક',nEN:'Metal Office Desk',cat:'ઓફિસ',catEN:'Office',file:'ph/metal_office_desk/metal_office_desk_1k.gltf',dims:[200,95,79],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-school-desk',n:'સ્કૂલ ડેસ્ક',nEN:'School Desk',cat:'ઓફિસ',catEN:'Office',file:'ph/SchoolDesk_01/SchoolDesk_01_2k.gltf',dims:[71,55,88],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-barber-chair',n:'બાર્બર ચેર',nEN:'Barber Chair',cat:'ઓફિસ',catEN:'Office',file:'ph/BarberShopChair_01/BarberShopChair_01_2k.gltf',dims:[76,133,149],mount:'floor',price:0,src:'polyhaven'},
+ {id:'ph-metal-stool',n:'મેટલ સ્ટૂલ',nEN:'Metal Stool',cat:'ઓફિસ',catEN:'Office',file:'ph/metal_stool_01/metal_stool_01_1k.gltf',dims:[35,36,88],mount:'floor',price:0,src:'polyhaven'},
+ {id:'g3-toilet',n:'શૌચાલય',nEN:'Toilet',cat:'બાથ',catEN:'Bath',file:'toilet.glb',dims:[38,64,81],mount:'floor',price:0,src:'grab3d'},
+ {id:'g3-bathtub',n:'બાથટબ',nEN:'Bathtub',cat:'બાથ',catEN:'Bath',file:'bathtub.glb',dims:[170,96,92],mount:'floor',price:0,src:'grab3d'},
+ {id:'g3-shower',n:'શાવર એન્ક્લોઝ',nEN:'Shower Cabin',cat:'બાથ',catEN:'Bath',file:'shower-cabin.glb',dims:[91,93,202],mount:'floor',price:0,src:'grab3d'},
+ {id:'g3-bath-sink',n:'વોશ બેસિન',nEN:'Bathroom Sink',cat:'બાથ',catEN:'Bath',file:'bathroom-sink.glb',dims:[84,55,177],mount:'floor',price:0,src:'grab3d'},
+ {id:'g3-bath-mirror',n:'બાથરૂમ અરીસો',nEN:'Bathroom Mirror',cat:'બાથ',catEN:'Bath',file:'bathroom-mirror.glb',dims:[90,14,90],mount:'wall',wallY:1.6,price:0,src:'grab3d'},
+ {id:'g3-kitchen-counter',n:'કિચન કાઉન્ટર',nEN:'Kitchen Counter',cat:'ડાઇનિંગ-કિચન',catEN:'Dining-Kitchen',file:'kitchen-counter.glb',dims:[82,65,125],mount:'floor',price:0,src:'grab3d'},
+ {id:'g3-kitchen-island',n:'કિચન આઇલેન્ડ',nEN:'Kitchen Island',cat:'ડાઇનિંગ-કિચન',catEN:'Dining-Kitchen',file:'kitchen-island.glb',dims:[184,96,112],mount:'floor',price:0,src:'grab3d'},
+ {id:'g3-kitchen-sink',n:'કિચન સિંક',nEN:'Kitchen Sink',cat:'ડાઇનિંગ-કિચન',catEN:'Dining-Kitchen',file:'kitchen-sink.glb',dims:[82,67,123],mount:'floor',price:0,src:'grab3d'},
+ {id:'g3-chandelier',n:'ઝુમ્મર',nEN:'Chandelier',cat:'લાઇટિંગ',catEN:'Lighting',file:'chandelier.glb',dims:[70,61,68],mount:'ceiling',price:0,src:'grab3d'},
+ {id:'g3-ceiling-lamp',n:'સીલિંગ લેમ્પ',nEN:'Ceiling Lamp',cat:'લાઇટિંગ',catEN:'Lighting',file:'ceiling-lamp.glb',dims:[42,42,79],mount:'ceiling',price:0,src:'grab3d'},
+ {id:'g3-ceiling-fan',n:'સીલિંગ ફાન',nEN:'Ceiling Fan',cat:'લાઇટિંગ',catEN:'Lighting',file:'ceiling-fan.glb',dims:[103,103,60],mount:'ceiling',price:0,src:'grab3d'},
+ {id:'g3-floor-lamp',n:'ફ્લોર લેમ્પ',nEN:'Floor Lamp',cat:'લાઇટિંગ',catEN:'Lighting',file:'floor-lamp.glb',dims:[51,59,160],mount:'floor',price:0,src:'grab3d'},
+ {id:'g3-table-lamp',n:'ટેબલ લેમ્પ',nEN:'Table Lamp',cat:'લાઇટિંગ',catEN:'Lighting',file:'table-lamp.glb',dims:[35,63,45],mount:'floor',price:0,src:'grab3d'},
+ {id:'g3-wall-clock',n:'દિવાલ ઘડિયાળ',nEN:'Wall Clock',cat:'વોલ-ડેકોર',catEN:'Wall-Decor',file:'wall-clock.glb',dims:[30,4,30],mount:'wall',wallY:1.7,price:0,src:'grab3d'},
+ {id:'g3-curtains',n:'પરદા',nEN:'Curtains',cat:'વોલ-ડેકોર',catEN:'Wall-Decor',file:'curtains.glb',dims:[205,19,236],mount:'wall',price:0,src:'grab3d'},
+ {id:'g3-wall-art',n:'વોલ આર્ટ સેટ',nEN:'Wall Art Set',cat:'વોલ-ડેકોર',catEN:'Wall-Decor',file:'wall-art.glb',dims:[142,3,47],mount:'wall',wallY:1.5,price:0,src:'grab3d'},
+ {id:'g3-fireplace',n:'ફાયરપ્લેસ',nEN:'Fireplace',cat:'વોલ-ડેકોર',catEN:'Wall-Decor',file:'fireplace.glb',dims:[140,62,131],mount:'floor',price:0,src:'grab3d'},
+ {id:'g3-wall-cabinet',n:'વોલ કેબિનેટ',nEN:'Wall Cabinet',cat:'વોલ-ડેકોર',catEN:'Wall-Decor',file:'bathroom-cabinet.glb',dims:[43,37,155],mount:'wall',wallY:1.5,price:0,src:'grab3d'},
+ {id:'g3-cork-board',n:'કોર્ક બોર્ડ',nEN:'Cork Board',cat:'વોલ-ડેકોર',catEN:'Wall-Decor',file:'cork-board.glb',dims:[90,6,60],mount:'wall',wallY:1.4,price:0,src:'grab3d'},
+ {id:'g3-tv-stand',n:'ટીવી યુનિટ',nEN:'TV Unit',cat:'લિવિંગ',catEN:'Living',file:'tv-stand.glb',dims:[162,47,88],mount:'floor',price:0,src:'grab3d'},
+ {id:'g3-rug',n:'કાર્પેટ',nEN:'Area Rug',cat:'લિવિંગ',catEN:'Living',file:'rug.glb',dims:[215,140,1],mount:'floor',price:0,src:'grab3d'},
+ {id:'g3-desk-lamp',n:'ડેસ્ક લેમ્પ',nEN:'Desk Lamp',cat:'ઓફિસ',catEN:'Office',file:'desk-lamp.glb',dims:[22,60,55],mount:'floor',price:0,src:'grab3d'},
 ];
-const MODEL_SOURCE='https://grab3d.com/models/furniture/';
+const MODEL_SOURCE='https://polyhaven.com / https://grab3d.com/models/furniture/';
 const MODEL_LICENSE='CC0 1.0 (Public Domain)';
 const MC={};MODEL_CATALOG.forEach(m=>MC[m.id]=m);
 const MCATS=[];MODEL_CATALOG.forEach(m=>{
@@ -4709,7 +5212,8 @@ function normalizeModel(root,def){
 
 function shadowDirty(){if(renderer&&renderer.shadowMap){renderer.shadowMap.needsUpdate=true;}}
 function prepMaterials(root){
-  /* enable shadows + env; keep PBR textures intact */
+  /* enable shadows + env; keep PBR textures intact; crisp via anisotropy (cap 8) */
+  const maxAniso=Math.min(renderer.capabilities.getMaxAnisotropy()||1,8);
   root.traverse(o=>{
     if(o.isMesh){
       o.castShadow=true;o.receiveShadow=true;
@@ -4717,6 +5221,9 @@ function prepMaterials(root){
       mats.forEach(m=>{
         if(m&&m.isMeshStandardMaterial!==undefined){
           m.envMapIntensity=ENV_INTENSITY;
+          for(const k of ['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap']){
+            if(m[k])m[k].anisotropy=maxAniso;
+          }
           m.needsUpdate=true;
         }
       });
@@ -4844,6 +5351,140 @@ function ensureCategoryLoaded(catName,cat){
   })));
 }
 
+/* ============ modelQueue.js — sequential GLB/gltf parse queue (freeze fix) ============ */
+/* ONE parse at a time; per-item spinner + progress %; parsed templates cached
+   and cloned per placement (shared geometry/materials); idle-time preloading
+   for category items; full dispose on delete/clear. */
+
+const MQ={list:[],busy:false,stats:{parsed:0,cloned:0}};
+const TEMPLATE_CACHE=new Map();   // id -> THREE.Group (master; clones share geo/mat)
+
+/* enqueue a load job: {id, priority:'now'|'idle', onDone(template), onFail(err)} */
+function mqEnqueue(id,priority,onDone,onFail){
+  /* already cached? instant */
+  if(TEMPLATE_CACHE.has(id)){onDone(TEMPLATE_CACHE.get(id));return;}
+  /* dedupe: same id already queued? attach callbacks */
+  const existing=MQ.list.find(j=>j.id===id)||(MQ.busy&&MQ.current&&MQ.current.id===id?MQ.current:null);
+  if(existing){existing.cbs.push({onDone,onFail});return;}
+  const job={id,priority,cbs:[{onDone,onFail}]};
+  if(priority==='now')MQ.list.unshift(job); else MQ.list.push(job);
+  mqPump();
+}
+function mqPump(){
+  if(MQ.busy)return;
+  if(!MQ.list.length)return;
+  /* 'now' jobs always beat 'idle' jobs */
+  MQ.list.sort((a,b)=>(a.priority==='idle')-(b.priority==='idle'));
+  const job=MQ.list.shift();
+  MQ.busy=true;MQ.current=job;
+  const def=MC[job.id];
+  const url=def._ownFile||((def.file.indexOf('/')>=0?'models/':'models/')+def.file);
+  const t0=performance.now();
+  new THREE.GLTFLoader().load(url,
+    gltf=>{
+      const root=gltf.scene;
+      prepMaterials(root);
+      if(def._ownDims)normalizeOwned(root,def); else normalizeModel(root,def);
+      TEMPLATE_CACHE.set(job.id,root);
+      MQ.busy=false;MQ.current=null;MQ.stats.parsed++;
+      job.cbs.forEach(c=>c.onDone(root));
+      /* yield between parses so the page never blocks on back-to-back items */
+      setTimeout(mqPump,30);
+    },
+    /* progress callback → per-item spinner % */
+    xhr=>{
+      if(xhr&&xhr.total){job.pct=Math.round(xhr.loaded/xhr.total*100);}
+      const el=document.querySelector('[data-spin="'+job.id+'"]');
+      if(el&&job.pct!==undefined)el.textContent=job.pct+'%';
+    },
+    err=>{
+      MQ.busy=false;MQ.current=null;
+      job.cbs.forEach(c=>c.onFail&&c.onFail(err));
+      setTimeout(mqPump,30);
+    });
+}
+/* clone a cached template — geometry/materials SHARED (cheap, no re-parse) */
+function mqClone(id){
+  const t=TEMPLATE_CACHE.get(id);
+  if(!t)return null;
+  MQ.stats.cloned++;
+  return t.clone(true);
+}
+/* is this id ready to clone instantly? */
+function mqReady(id){return TEMPLATE_CACHE.has(id);}
+/* preload a category's models in the background (idle) */
+function mqPreload(items,first){
+  const list=first?items.slice(0,first):items;
+  list.forEach(m=>mqEnqueue(m.id,'idle',()=>{},()=>{}));
+}
+/* full dispose — delete/clear: frees GPU memory for templates not in use */
+function mqDispose(keepIds){
+  keepIds=keepIds||new Set();
+  for(const [id,tpl] of TEMPLATE_CACHE){
+    if(!keepIds.has(id)){
+      deepDispose(tpl);
+      TEMPLATE_CACHE.delete(id);
+    }
+  }
+}
+/* expose for legacy code paths that used loadModelTemplate() */
+function loadModelTemplate(id){
+  return new Promise((res,rej)=>mqEnqueue(id,'now',res,rej));
+}
+
+/* ============ hdriEnvironment.js — HDRI environment lighting (realism #1) ============ */
+/* 4 CC0 1k HDRI presets (Poly Haven), lazy-loaded via RGBELoader + PMREMGenerator.
+   Theme presets map to an HDRI key; switching theme switches environment. */
+
+const HDRI_PRESETS={
+  warm:   {file:'hdris/warm.hdr',   label:'Warm Interior',  gu:'ગરમ ઇન્ટીરિયર'},
+  day:    {file:'hdris/day.hdr',    label:'Neutral Daylight',gu:'ન્યુટ્રલ ડેલાઇટ'},
+  evening:{file:'hdris/evening.hdr',label:'Cool Evening',   gu:'ઠંડી સંધ્યા'},
+  soft:   {file:'hdris/soft.hdr',   label:'Studio Soft',    gu:'સોફ્ટ સ્ટુડિયો'},
+};
+/* which HDRI fits which theme preset (8 themes → 4 environments) */
+const THEME_HDRI={
+  'ગરમ લાકડાનું':'warm', 'Warm Wood':'warm',
+  'મોડર્ન ગ્રે':'day', 'Modern Gray':'day',
+  'પ્રકૃતિ સ્પર્શ':'day', 'Nature Touch':'day',
+  'રોયલ લાલ':'evening', 'Royal Red':'evening',
+  'દરિયાકિનારો':'day', 'Seaside':'day',
+  'મિનિમલ સફેદ':'soft', 'Minimal White':'soft',
+  'ઇન્ડસ્ટ્રિયલ':'evening', 'Industrial':'evening',
+  'બોહેમિયન':'warm', 'Bohemian':'warm',
+};
+let hdriCurrent=null;           /* key of applied env */
+const hdriLoading={};           /* key -> promise of env texture */
+
+function hdriApply(key){
+  /* switch scene.environment to the given preset (lazy download+PMREM once) */
+  const p=HDRI_PRESETS[key];
+  if(!p)return;
+  if(hdriCurrent===key)return;
+  hdriCurrent=key;
+  if(hdriLoading[key]){hdriLoading[key].then(tex=>{if(hdriCurrent===key)setEnv(tex);});return;}
+  hdriLoading[key]=new Promise((res,rej)=>{
+    new THREE.RGBELoader().load(p.file,
+      tex=>{
+        tex.encoding=THREE.LinearEncoding;
+        const env=pmremGenerator.fromEquirectangular(tex).texture;
+        tex.dispose();               /* raw equirect no longer needed */
+        res(env);
+      },undefined,rej);
+  });
+  hdriLoading[key].then(tex=>{if(hdriCurrent===key)setEnv(tex);})
+                   .catch(e=>console.warn('HDRI load failed:',key));
+}
+function setEnv(envTex){
+  scene.environment=envTex;
+  /* env drives ambient reflections; keep tuned for interior realism */
+  renderer.toneMappingExposure=1.06;
+  if(ambLight)ambLight.intensity=0.35;   /* HDRI now supplies fill; reduce flat ambient */
+  renderer.shadowMap.needsUpdate=true;
+}
+/* theme-preset hook: called from theme apply with the theme name */
+function hdriForTheme(themeName){return THEME_HDRI[themeName]||'day';}
+
 /* ============ Realistic materials, room builder ============ */
 /* ---------- Texture cache (neutral, tint via material.color) ---------- */
 const TEXC={};
@@ -4939,39 +5580,34 @@ function buildRoom(){
   roomGroup=new THREE.Group();walls=[];windowPane=null;
   const W=room.w,D=room.d,H=room.h;
 
-  // floor
-  const ft=tex('floor_'+floorType+floorColor,(x,w,h)=>{
-    if(floorType==='wood'){
-      for(let i=0;i<8;i++){const y=i*h/8,shade=176+((i*53)%44);
-        x.fillStyle='rgb('+shade+','+(shade*0.74|0)+','+(shade*0.5|0)+')';
-        x.fillRect(0,y,w,h/8-3);
-        x.strokeStyle='rgba(60,38,18,.55)';x.lineWidth=2;x.strokeRect(-2,y,w+4,h/8-3);
-        for(let j=0;j<3;j++){x.strokeStyle='rgba(60,38,18,.35)';
-          const px=((i*97+j*131)%w);x.beginPath();x.moveTo(px,y);x.lineTo(px,y+h/8-3);x.stroke();}
-        for(let k=0;k<30;k++){x.strokeStyle='rgba(80,50,20,'+(Math.random()*.12)+')';
-          x.beginPath();const gy=y+Math.random()*h/8;x.moveTo(0,gy);
-          for(let gx=0;gx<=w;gx+=24){x.lineTo(gx,gy+(Math.random()-.5)*4);}x.stroke();}
-      }
-    }else if(floorType==='tile'){
-      x.fillStyle=floorColor;x.fillRect(0,0,w,h);
-      x.strokeStyle='rgba(255,255,255,.55)';x.lineWidth=4;
-      for(let i=0;i<2;i++)for(let j=0;j<2;j++)x.strokeRect(i*w/2+3,j*h/2+3,w/2-6,h/2-6);
-      x.strokeStyle='rgba(0,0,0,.22)';x.lineWidth=2;
-      for(let i=0;i<2;i++)for(let j=0;j<2;j++)x.strokeRect(i*w/2+9,j*h/2+9,w/2-18,h/2-18);
-    }else if(floorType==='marble'){
-      x.fillStyle='#f4f2ee';x.fillRect(0,0,w,h);
-      for(let i=0;i<30;i++){x.strokeStyle='rgba(115,125,148,'+(Math.random()*0.3)+')';
-        x.lineWidth=.5+Math.random();x.beginPath();
-        let px=Math.random()*w,py=Math.random()*h;x.moveTo(px,py);
-        for(let k=0;k<5;k++){px+=(Math.random()-.5)*130;py+=(Math.random()-.5)*130;x.lineTo(px,py);}
-        x.stroke();}
-      x.strokeStyle='rgba(160,152,140,.5)';x.lineWidth=2;x.strokeRect(1,1,w-2,h-2);
-    }else{x.fillStyle=floorColor;x.fillRect(0,0,w,h);
-      x.fillStyle='rgba(0,0,0,.05)';for(let i=0;i<400;i++)x.fillRect(Math.random()*w,Math.random()*h,3,3);}
+  // floor — REAL PBR textures (Poly Haven CC0): diff + normal per type
+  const FT={wood:'wood_floor_deck',tile:'interior_tiles',marble:'marble_01',plain:'wood_planks_grey'};
+  const fkey=FT[floorType]||FT.plain;
+  const fmat=new THREE.MeshStandardMaterial({color:'#ffffff',roughness:.45,metalness:.05,
+    envMapIntensity:ENV_INTENSITY});
+  /* async load diff+normal; material updates when ready (floor shows color meanwhile) */
+  (function(){
+    const tl=new THREE.TextureLoader();tl.setCrossOrigin('anonymous');
+    const aniso=Math.min(renderer.capabilities.getMaxAnisotropy()||1,8);
+    const rx=Math.max(1,W/2.4),ry=Math.max(1,D/2.4);
+    tl.load('textures/'+fkey+'_diff.jpg',t=>{
+      t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);t.anisotropy=aniso;
+      fmat.map=t;fmat.color.set('#'+new THREE.Color(floorColor).getHexString());fmat.needsUpdate=true;
+    },undefined,()=>{ /* fallback: tinted procedural below stays */ });
+    tl.load('textures/'+fkey+'_nor.jpg',t=>{
+      t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);t.anisotropy=aniso;
+      fmat.normalMap=t;fmat.normalScale=new THREE.Vector2(.6,.6);fmat.needsUpdate=true;
+    });
+  })();
+  const ft=tex('floor_fallback_'+floorType+floorColor,(x,w,h)=>{
+    /* fallback tint layer while PBR textures stream in */
+    x.fillStyle=floorColor;x.fillRect(0,0,w,h);
+    x.fillStyle='rgba(0,0,0,.05)';for(let i=0;i<400;i++)x.fillRect(Math.random()*w,Math.random()*h,3,3);
   });
-  const ftex=ft.clone();ftex.needsUpdate=true;
+  const ftex=ft;ftex.needsUpdate=true;
   ftex.repeat.set(Math.max(1,W/2.2),Math.max(1,D/2.2));
-  floorMesh=new THREE.Mesh(new THREE.PlaneGeometry(W,D),mat('#ffffff',{map:ftex,roughness:.4}));
+  fmat.map=fmat.map||ftex;
+  floorMesh=new THREE.Mesh(new THREE.PlaneGeometry(W,D),fmat);
   floorMesh.rotation.x=-Math.PI/2;floorMesh.receiveShadow=true;roomGroup.add(floorMesh);
 
   // ceiling
@@ -5470,17 +6106,52 @@ function buildGlbItem(it,pos,rot){
   const def=MC[it.id];
   it.mount=def.mount||'floor';
   if(def.mount==='wall'&&def.wallY)it.wallY=def.wallY;
-  loadModelTemplate(it.id).then(tpl=>{
-    const mesh=cloneTemplate(tpl);
+  /* spinner on the catalog card while queued/parsing */
+  mqEnqueue(it.id,'now',tpl=>{
+    const mesh=mqClone(it.id)||cloneTemplate(tpl);
     if(it.color&&it.color!==MODEL_TINT_NONE)tintModel(mesh,it.color);
     it.mesh=mesh;it.pending=false;
     scene.add(mesh);
+    addContactShadow(it);            /* items grounded, no floating look */
     applyItemTransform(it,pos,rot);
+    updateContactShadow(it);
+    shadowDirty();
     if(selected===it)selectItem(it); // refresh panel/ring once mesh exists
-  }).catch(e=>{
+    renderItemList();
+  },e=>{
     it.failed=true;it.pending=false;
     toast((LANG==='en'?'Model load failed: ':'મોડેલ લોડ નિષ્ફળ: ')+(LANG==='en'?def.nEN:def.n));
   });
+}
+/* ---- contact shadows: soft ShadowMaterial plane under each floor item ---- */
+function addContactShadow(it){
+  if(it.mount!=='floor'||!it.mesh)return;
+  const g=new THREE.PlaneGeometry(1,1);
+  const m=new THREE.ShadowMaterial({opacity:.3});
+  const p=new THREE.Mesh(g,m);
+  p.rotation.x=-Math.PI/2;
+  p.receiveShadow=true;p.userData.isContact=true;
+  it.contactShadow=p;scene.add(p);
+}
+function updateContactShadow(it){
+  /* size/position the shadow plane from the item's footprint */
+  if(!it.contactShadow||!it.mesh)return;
+  if(it.mount!=='floor'||it.id==='g3-rug'){   /* rugs lay flat: no own contact shadow */
+    if(it.id!=='g3-rug'){}else{scene.remove(it.contactShadow);it.contactShadow=null;return;}
+  }
+  const box=new THREE.Box3().setFromObject(it.mesh);
+  const w=box.max.x-box.min.x,d=box.max.z-box.min.z;
+  const scl=it.scale||1;
+  it.contactShadow.scale.set(Math.max(w*.62,.25),Math.max(d*.62,.25),1);
+  it.contactShadow.position.set((box.max.x+box.min.x)/2,.008,(box.max.z+box.min.z)/2);
+  shadowDirty();
+}
+function removeContactShadow(it){
+  if(it.contactShadow){
+    if(it.contactShadow.geometry)it.contactShadow.geometry.dispose();
+    if(it.contactShadow.material)it.contactShadow.material.dispose();
+    scene.remove(it.contactShadow);it.contactShadow=null;
+  }
 }
 const MODEL_TINT_NONE='__none__';
 function applyItemTransform(it,pos,rot){
@@ -5622,6 +6293,8 @@ function toHex(c){
 }
 function delItem(it){
   if(it.mesh)scene.remove(it.mesh);
+  removeContactShadow(it);
+  mqDispose(new Set(items.filter(x=>x!==it).map(x=>x.id)));
   items=items.filter(x=>x!==it);
   if(selected===it)selectItem(null);
   pushUndo();renderItemList();
@@ -5631,7 +6304,7 @@ function dupItem(it){
   P.x+=1;P.z+=.8;
   const nIt=addItem(it.id,P,it.rot,it.color===MODEL_TINT_NONE?undefined:it.color);
   if(nIt&&it.mesh){nIt.scale=it.scale;nIt.price=it.price;
-    applyItemTransform(nIt,P,it.rot);}
+    applyItemTransform(nIt,P,it.rot);updateContactShadow(nIt);}
   pushUndo();
 }
 function applyProp(){
@@ -5639,6 +6312,7 @@ function applyProp(){
   selected.rot=+$('objRot').value;
   selected.scale=+$('objScale').value;
   applyItemTransform(selected,selected.mesh.position,undefined);
+  updateContactShadow(selected);
   $('objRotV').textContent=Math.round(selected.rot)+'°';
   $('objScaleV').textContent=(+selected.scale).toFixed(2)+'x';
   renderItemList();
@@ -5677,7 +6351,7 @@ function restore(json){
   room={...d.room};wallColor=d.wallColor;ceilColor=d.ceilColor;
   floorColor=d.floorColor;floorType=d.floorType;wallType=d.wallType;
   if(d.designer)setDesigner(d.designer);
-  items.forEach(i=>{if(i.mesh)scene.remove(i.mesh);});items=[];selectItem(null);
+  items.forEach(i=>{if(i.mesh)scene.remove(i.mesh);removeContactShadow(i);});items=[];selectItem(null);
   buildRoom();syncUI();
   d.items.forEach(i=>{
     const it=addItem(i.id,new THREE.Vector3(i.x,i.y||0,i.z),i.rot*Math.PI/180,i.color);
@@ -5779,6 +6453,7 @@ function onMove(e){
       }
     }
     drag.x=e.clientX;drag.y=e.clientY;
+    updateContactShadow(dragItem);
     if(renderer.shadowMap)renderer.shadowMap.needsUpdate=true;
     return;
   }
@@ -5881,8 +6556,8 @@ function renderGrid(){
     :MCATS.find(c=>c.cat===curCat);
   if(!cat){curCat=MCATS[0].cat;return renderGrid();}
   $('catGrid').innerHTML='';
-  // lazy-load this category's GLBs (cached); grid already shows thumbs instantly
-  ensureCategoryLoaded(curCat,cat);
+  /* first 3 visible models preload NOW (snappy first adds), rest idle-preload in queue */
+  mqPreload(cat.items,3);
   cat.items.forEach(it=>{
     const d=document.createElement('div');d.className='cat-item';d.draggable=true;
     const nm=LANG==='en'?it.nEN:it.n;
@@ -5890,6 +6565,7 @@ function renderGrid(){
     const thumb=it._ownFile&&it._ownThumb?it._ownThumb:('models/thumbs/'+it.id+'.png');
     d.innerHTML=`<div class="ci-thumb"><img src="${thumb}" alt="${nm}" loading="lazy"
         onerror="this.style.display='none'"></div>
+      <div class="ci-spin hidden" data-spin="${it.id}">⏳</div>
       <div class="ci-name">${nm}</div>${dimsTxt?`<div class="ci-dims">${dimsTxt}</div>`:''}`;
     d.ondragstart=e=>e.dataTransfer.setData('text/plain',it.id);
     d.onclick=()=>{ // click-add: drop at free spot
@@ -6332,7 +7008,8 @@ function bindUI(){
   };
   $('btnClear').onclick=()=>{
     if(!confirm(T('confirmClear')))return;
-    items.forEach(i=>{if(i.mesh)scene.remove(i.mesh);});items=[];selectItem(null);pushUndo();renderItemList();
+    items.forEach(i=>{if(i.mesh)scene.remove(i.mesh);removeContactShadow(i);});items=[];selectItem(null);
+    mqDispose(new Set());pushUndo();renderItemList();
     toast(T('roomCleared'));
   };
   // designer sale features
@@ -6372,16 +7049,16 @@ function boot(){
   // main thread never blocks on 17 simultaneous GLB parses
   const HEADLESS=/headless/.test(location.search);   // software-render QA mode
   const starter=HEADLESS?[
-    ['sofa',0,3.2,180],['coffee-table',0,1.4,0],['rug',0,1.4,0],
-    ['armchair',-3.4,3.2,135],['chandelier',0,0,0],
+    ['ph-sofa-classic',0,3.2,180],['ph-coffee-wood',0,1.4,0],['g3-rug',0,1.4,0],
+    ['ph-armchair',-3.4,3.2,135],['g3-chandelier',0,0,0],
   ]:[
-    ['sofa',0,3.2,180],['coffee-table',0,1.4,0],['rug',0,1.4,0],
-    ['tv-stand',0,-4.2,0],['bookshelf',-3.4,-4.4,0],
-    ['floor-lamp',3.5,3.2,0],['dining-table',-3,0,0],
-    ['dining-chair',-3,-.9,0],['dining-chair',-3,.9,180],['bed',3.2,3.4,90],
-    ['chandelier',0,0,0],['ceiling-fan',1.8,-2,0],
-    ['wall-clock',-4,0,0],['curtains',0,4.9,0],
-    ['nightstand',1.9,4.3,0],['wardrobe',3.4,1.2,90],['armchair',-3.4,3.2,135],
+    ['ph-sofa-classic',0,3.2,180],['ph-coffee-wood',0,1.4,0],['g3-rug',0,1.4,0],
+    ['g3-tv-stand',0,-4.2,0],['ph-bookshelf',-3.4,-4.4,0],
+    ['g3-floor-lamp',3.5,3.2,0],['ph-dining-table',-3,0,0],
+    ['ph-dining-chair',-3,-.9,0],['ph-dining-chair',-3,.9,180],['ph-gothic-bed',3.2,3.4,90],
+    ['g3-chandelier',0,0,0],['g3-ceiling-fan',1.8,-2,0],
+    ['g3-wall-clock',-4,0,0],['g3-curtains',0,4.9,0],
+    ['ph-nightstand',1.9,4.3,0],['ph-cabinet',3.4,1.2,90],['ph-armchair',-3.4,3.2,135],
   ];
   let si=0;
   (function addNext(){
