@@ -1,4 +1,4 @@
-# LICENSES — 3D Assets (v2)
+# LICENSES — 3D Assets (v3)
 
 All assets are **CC0 1.0 (Public Domain)** — free for commercial use, no attribution required.
 This file records the source of every model, HDRI and texture for provenance.
@@ -74,3 +74,13 @@ CC0 1.0, from https://grab3d.com/models/furniture/ (bath / kitchen / lighting / 
 - **License text:** https://creativecommons.org/publicdomain/zero/1.0/
 - **Download dates:** 2026-12-24 (grab3d models), 2026-12-26 (HDRIs, textures, PH models)
 - Thumbnails in `models/thumbs/` are rendered from these same models by this project.
+
+## On-demand catalog — FurniMesh (1000+ items, `catalog/*.json` references)
+
+Per furnimesh.com: models are **free for commercial use, no attribution required**.
+The catalog JSONs reference furnimesh-hosted GLBs (Google Cloud Storage,
+`storage.googleapis.com/furnimesh-3d/gbl-files/*.glb`), streamed on demand through
+the app's `/api/model` proxy (same-origin). Thumbnails hotlink
+`storage.googleapis.com/furnimesh-3d/original/*` images. Source pages:
+`https://furnimesh.com/library/{category}/{subcategory}/{model-slug}/`
+License/terms: https://furnimesh.com (Free Commercial Use)

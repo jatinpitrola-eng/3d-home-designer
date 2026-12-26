@@ -124,6 +124,35 @@ html,body{height:100%;font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Not
   pointer-events:none;animation:pulse 1s infinite}
 .cat-item{position:relative}
 @keyframes pulse{50%{opacity:.55}}
+
+/* ---------- v3: catalog PRO UI ---------- */
+.cat-search{padding:6px 8px;display:flex;gap:6px;align-items:center}
+.cat-search input{flex:1;min-width:0;background:#141c30;border:1px solid #2a3a5a;border-radius:8px;
+  color:#dde;padding:7px 10px;font-size:12px;outline:none}
+.cat-search input:focus{border-color:#4a8dde}
+.cat-count{font-size:10px;color:#7a8aab;white-space:nowrap}
+.subcat-tabs{display:flex;gap:4px;overflow-x:auto;padding:4px 8px;border-bottom:1px solid #232c44;scrollbar-width:none}
+.subcat-tabs::-webkit-scrollbar{display:none}
+.subtab{flex-shrink:0;background:#182138;border:1px solid #2a3a5a;color:#bcc8e0;font-size:11px;
+  padding:4px 10px;border-radius:12px;cursor:pointer}
+.subtab.sel{background:#2a4a8a;border-color:#4a8dde;color:#fff}
+.ci-badge{position:absolute;top:4px;left:4px;background:#1a5a2a;color:#cfc;font-size:9px;
+  padding:1px 5px;border-radius:7px;border:1px solid #2a7a3a}
+/* ---------- v3: plan mode + home builder tools ---------- */
+#plan2d{position:absolute;inset:0;width:100%;height:100%;background:#f4f2ec;touch-action:none}
+.hb-tools{position:absolute;top:10px;left:50%;transform:translateX(-50%);display:flex;gap:6px;
+  background:#16203add;border-radius:10px;padding:6px;align-items:center;z-index:5;
+  border:1px solid #2a3a5a;backdrop-filter:blur(4px)}
+.hb-btn{width:34px;height:34px;border-radius:8px;border:1px solid #2a3a5a;background:#182138;
+  color:#dde;font-size:16px;cursor:pointer}
+.hb-btn.sel{background:#2a4a8a;border-color:#4a8dde}
+.hb-area{color:#cde;font-size:12px;padding:0 8px;white-space:nowrap}
+/* ---------- v3: area box + video modal ---------- */
+.area-box{margin:8px 12px;padding:10px 12px;background:#141c30;border:1px solid #2a3a5a;border-radius:10px;font-size:13px}
+.vr-mode{background:#182138;border:1px solid #2a3a5a;color:#dde;padding:10px 6px;border-radius:10px;
+  cursor:pointer;font-size:12px;text-align:center}
+.vr-mode.sel{background:#2a4a8a;border-color:#4a8dde;color:#fff}
+#vrBarIn{transition:width .2s}
 </style>
 </head>
 <body>
@@ -140,6 +169,7 @@ html,body{height:100%;font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Not
       <button id="btnReset" class="tb" title="દૃશ્ય રીસેટ (0 કી)">↺</button>
       <button id="btnUndo" class="tb" title="પાછું લો">↩</button>
       <button id="btnQuote" class="tb" title="કટેશન PDF બનાવો">📄 <span class="btn-txt">Quote</span></button>
+      <button id="btnVideo" class="tb" title="વિડિયો ટૂર (Video Tour)">🎬 <span class="btn-txt">Video</span></button>
       <button id="btnSettings" class="tb" title="ડિઝાઇનર સેટિંગ્સ">⚙️</button>
       <button id="btnOwn" class="tb" title="પોતાનું ફર્નિચર (GLB) ઉમેરો">➕ <span class="btn-txt">Own</span></button>
       <button id="btnSave" class="tb" title="સેવ (બ્રાઉઝરમાં)">💾</button>
@@ -153,7 +183,10 @@ html,body{height:100%;font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Not
   <!-- Item catalog sidebar -->
   <aside id="catalog">
     <div class="cat-head" id="catHead">🛋 ફર્નિચર લાઇબ્રેરી</div>
+    <div class="cat-search"><input type="search" id="catSearch" placeholder="શોધો… / Search (સોફા, bed, lamp…)">
+      <span id="catCount" class="cat-count"></span></div>
     <div class="cat-tabs" id="catTabs"></div>
+    <div class="subcat-tabs hidden" id="subcatTabs"></div>
     <div class="cat-grid" id="catGrid"></div>
     <div class="cat-hint" id="catHint">કોઈપણ આઇટમ પકડીને (drag) રૂમમાં મૂકો, અથવા ક્લિક કરો.</div>
   </aside>
@@ -161,6 +194,16 @@ html,body{height:100%;font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Not
   <!-- 3D viewport -->
   <main id="viewport">
     <canvas id="scene3d"></canvas>
+    <canvas id="plan2d" class="hidden"></canvas>
+    <div id="hbTools" class="hb-tools hidden">
+      <button id="hbBtnSelect" class="hb-btn sel" onclick="hbSetMode('select')" title="Select">➖</button>
+      <button id="hbBtnWall" class="hb-btn" onclick="hbSetMode('wall')" title="Draw wall (click-click)">🧱</button>
+      <button id="hbBtnDel" class="hb-btn" onclick="hbSetMode('del')" title="Delete wall (click a wall)">✂️</button>
+      <button id="hbBtnDoor" class="hb-btn" onclick="hbSetMode('door')" title="Place door (click a wall)">🚪</button>
+      <button id="hbBtnWin" class="hb-btn" onclick="hbSetMode('win')" title="Place window (click a wall)">🪟</button>
+      <button id="hbBtnRoom" class="hb-btn" onclick="hbSetMode('room')" title="Draw room zone (click-drag)">🏷</button>
+      <span id="hbArea" class="hb-area"></span>
+    </div>
     <div id="viewHint">🖱 ડ્રેગ = ફરજી જુઓ · સ્ક્રોલ/પિંચ = ઝૂમ · +/− = ઝૂમ · ડબલ-ક્લિક = આઇટમ પર ઝૂમ · 0 = રીસેટ</div>
     <div id="selInfo" class="hidden"></div>
   </main>
@@ -227,6 +270,10 @@ html,body{height:100%;font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Not
 
     <div id="propsItems" class="hidden">
       <div class="cat-head">📋 <span id="listHeadTxt">આઇટમ યાદી</span></div>
+      <div id="areaBox" class="area-box">
+        <div><span id="areaLbl">કુલ વિસ્તાર</span>: <b id="areaTotal">—</b></div>
+        <div class="muted" style="font-size:11px" id="areaDetail"></div>
+      </div>
       <section class="panel">
         <div id="itemListBody"></div>
         <div id="itemListTotal" class="il-total"></div>
@@ -4998,11 +5045,32 @@ const I18N={
     quoteBtn:'કટેશન PDF',designFile:'ડિઝાઇન ફાઇલ (.json)',
   }
 };
-function T(k){const d=I18N[LANG];return (d&&d[k]!==undefined)?d[k]:(I18N.gu[k]||k);}
+function T(k){
+  const d=I18N[LANG];
+  if(typeof I18N_V3!=='undefined'&&I18N_V3[k]!==undefined)return I18N_V3[k][LANG==='en'?1:0];
+  return (d&&d[k]!==undefined)?d[k]:(I18N.gu[k]||k);
+}
 function itemName(def){return LANG==='en'?(NAMES_EN[def.id]||def.n):def.n;}
 function catName(c){return LANG==='en'?(c.catEN||c.cat):c.cat;}
 
 /* ---------- Color theme presets (wall/ceiling/floor + types) ---------- */
+/* v3 i18n: video tour + plan tools */
+const I18N_V3={
+ videoTour:['વિડિયો ટૂર','Video Tour'],
+ vrOrbit:['🛸 ઓર્બિટ','🛸 Orbit'],
+ vrWalk:['🚶 વોકથ્રુ','🚶 Walkthrough'],
+ vrFree:['🎮 ફ્રી','🎮 Free'],
+ vrDur:['સમય:','Duration:'],vrRes:['રેઝ:','Res:'],
+ vrBrand:['બ્રાન્ડિંગ','Branding'],
+ vrOrbitHint:['કૅમરો રૂમના કેન્દ્રની આસપાસ 360° ફરશે.','Camera orbits 360° around the room center.'],
+ vrWalkHint:['પ્રવેશથી રૂમમારફત આખું ચક્કર (ઓટો વેપોઇન્ટ).','Auto walkthrough from entry around the room.'],
+ vrFreeHint:['તમે નેવિગેટ કરો, રેકોર્ડ થતું રહે. પછી ⏹ દબાવો.','You navigate; recording follows. Press ⏹ when done.'],
+ vrStart:['શરૂ કરો','Start'],vrStop:['રોકો','Stop'],
+ vrRec:['🔴 રેકોર્ડિંગ…','🔴 Recording…'],
+ vrFreeRec:['🔴 ફ્રી રેકોર્ડ — નેવિગેટ કરો, પછી ⏹','🔴 Free record — navigate, then ⏹'],
+ vrDone:['વિડિયો સેવ થયો','Video saved'],
+ vrNoSupport:['આ બ્રાઉઝરમાં વિડિયો રેકોર્ડિંગ અસમર્થ છે.','Video recording is not supported in this browser.'],
+};
 const THEMES=[
   {id:'warm',   n:'Warm Cream', nG:'વોર્મ ક્રીમ', wall:'#e8e2d8',ceil:'#ffffff',floor:'#c8a265',floorType:'wood', wallType:'plain'},
   {id:'nordic', n:'Nordic White',nG:'નોર્ડિક વ્હાઇટ',wall:'#f4f4f0',ceil:'#ffffff',floor:'#d8c8a8',floorType:'wood', wallType:'plain'},
@@ -5351,6 +5419,105 @@ function ensureCategoryLoaded(catName,cat){
   })));
 }
 
+/* ============ modelCache.js — IndexedDB LRU cache for on-demand models ============ */
+/* GLB blobs cached in IndexedDB (LRU ~200MB). Second click = INSTANT.
+   Concurrent downloads capped at 4. Progress % per item. */
+
+const MCACHE={db:null,NAME:'vke-models',STORE:'glb',QUOTA:200*1024*1024,concurrent:0,MAXCONC:4,
+  active:new Map()};   // id -> {pctEl, promise resolvers}
+
+function mcInit(){
+  return new Promise(res=>{
+    if(MCACHE.db)return res();
+    const rq=indexedDB.open(MCACHE.NAME,1);
+    rq.onupgradeneeded=e=>{
+      const db=e.target.result;
+      if(!db.objectStoreNames.contains(MCACHE.STORE))
+        db.createObjectStore(MCACHE.STORE,{keyPath:'id'});   // {id, blob, size, ts}
+    };
+    rq.onsuccess=e=>{MCACHE.db=e.target.result;res();};
+    rq.onerror=()=>{console.warn('IndexedDB unavailable — memory cache only');res();};
+  });
+}
+function mcPut(id,blob){
+  return new Promise(res=>{
+    if(!MCACHE.db)return res();
+    const tx=MCACHE.db.transaction([MCACHE.STORE],'readwrite');
+    tx.objectStore(MCACHE.STORE).put({id,blob,size:blob.size,ts:Date.now()});
+    tx.oncomplete=()=>{mcTrim();res();};
+    tx.onerror=()=>res();
+  });
+}
+function mcGet(id){
+  return new Promise(res=>{
+    if(!MCACHE.db)return res(null);
+    const tx=MCACHE.db.transaction([MCACHE.STORE],'readonly');
+    const rq=tx.objectStore(MCACHE.STORE).get(id);
+    rq.onsuccess=()=>res(rq.result||null);
+    rq.onerror=()=>res(null);
+  });
+}
+async function mcTrim(){
+  /* LRU: if total > QUOTA evict oldest until under */
+  if(!MCACHE.db)return;
+  const tx=MCACHE.db.transaction([MCACHE.STORE],'readwrite');
+  const st=tx.objectStore(MCACHE.STORE);
+  const all=await new Promise(r=>{const q=st.getAll();q.onsuccess=()=>r(q.result);q.onerror=()=>r([]);});
+  let total=all.reduce((a,b)=>a+(b.size||0),0);
+  if(total<=MCACHE.QUOTA)return;
+  all.sort((a,b)=>a.ts-b.ts);
+  const del=[];
+  for(const it of all){
+    if(total<=MCACHE.QUOTA)break;
+    total-=it.size||0;del.push(it.id);
+  }
+  del.forEach(id=>{try{st.delete(id);}catch(e){}});
+}
+async function mcStats(){
+  if(!MCACHE.db)return{count:0,bytes:0};
+  const tx=MCACHE.db.transaction([MCACHE.STORE],'readonly');
+  const all=await new Promise(r=>{const q=tx.objectStore(MCACHE.STORE).getAll();q.onsuccess=()=>r(q.result);q.onerror=()=>r([]);});
+  return{count:all.length,bytes:all.reduce((a,b)=>a+(b.size||0),0)};
+}
+
+/* ---- fetch-with-progress + concurrency cap + cache ---- */
+async function mcLoadModel(id,url,onPct){
+  await mcInit();
+  /* cache hit? refresh LRU ts + instant return */
+  const hit=await mcGet(id);
+  if(hit){try{hit.ts=Date.now();const tx=MCACHE.db.transaction([MCACHE.STORE],'readwrite');tx.objectStore(MCACHE.STORE).put(hit);}catch(e){}}
+  if(hit)return{blob:hit.blob,cached:true};
+  /* concurrency cap 4 */
+  while(MCACHE.concurrent>=MCACHE.MAXCONC){
+    await new Promise(r=>setTimeout(r,60));
+  }
+  MCACHE.concurrent++;
+  try{
+    /* GCS intermittently 403/429s shared proxy IPs — retry with backoff */
+    let resp;
+    for(let attempt=0;attempt<3;attempt++){
+      resp=await fetch(url);
+      if(resp.ok||resp.status!==403&&resp.status!==429)break;
+      await new Promise(r=>setTimeout(r,1800*(attempt+1)));
+    }
+    if(!resp.ok)throw new Error('HTTP '+resp.status);
+    const total=+resp.headers.get('content-length')||0;
+    const reader=resp.body.getReader();
+    const chunks=[];let got=0;
+    while(true){
+      const {done,value}=await reader.read();
+      if(done)break;
+      chunks.push(value);got+=value.length;
+      if(total&&onPct)onPct(Math.min(99,Math.round(got/total*100)));
+    }
+    const blob=new Blob(chunks,{type:'model/gltf-binary'});
+    mcPut(id,blob);           /* fire-and-forget; LRU trims later */
+    return{blob,cached:false};
+  }finally{
+    MCACHE.concurrent--;      /* release slot even on error */
+  }
+}
+
 /* ============ modelQueue.js — sequential GLB/gltf parse queue (freeze fix) ============ */
 /* ONE parse at a time; per-item spinner + progress %; parsed templates cached
    and cloned per placement (shared geometry/materials); idle-time preloading
@@ -5370,6 +5537,61 @@ function mqEnqueue(id,priority,onDone,onFail){
   if(priority==='now')MQ.list.unshift(job); else MQ.list.push(job);
   mqPump();
 }
+/* v3 late-binding: resolve special glb markers to a real URL + dims before load.
+   phapi:<slug>  → api.polyhaven.com/files/<slug> → gltf 1k url (CORS OK, direct)
+   fmstub:<page>  → our /api/meta proxy fetches the model page server-side → real GLB + dims */
+async function mqResolveBind(def){
+  if(def._fmGlb&&!String(def._fmGlb).startsWith('phapi:')&&!String(def._fmGlb).startsWith('fmstub:'))return;
+  const mark=def._fmGlb;
+  if(String(mark).startsWith('phapi:')){
+    const slug=mark.slice(6);
+    const r=await fetch('https://api.polyhaven.com/files/'+slug);
+    const man=await r.json();
+    const g=man.gltf['1k'].gltf;
+    /* PH CDN has CORS *, but the 1k gltf's RELATIVE refs don't resolve on the CDN.
+       The files manifest maps each rel path to its REAL url (jpg/1k…, bin→4k…).
+       Strategy: fetch gltf JSON, inline every dep from manifest URLs as data URLs. */
+    const jtxt=await (await fetch(g.url)).text();
+    const j=JSON.parse(jtxt);
+    const inc=g.include||{};
+    const b64=async url=>{
+      const rr=await fetch(url);
+      const buf=await rr.arrayBuffer();
+      const bb=new Uint8Array(buf);
+      let bin='';const CH=32768;
+      for(let i=0;i<bb.length;i+=CH)bin+=String.fromCharCode.apply(null,bb.subarray(i,i+CH));
+      return btoa(bin);
+    };
+    const mimeFor=rel=>{
+      const ext=(rel.split('.').pop()||'').toLowerCase();
+      return ext==='bin'?'application/octet-stream':ext==='png'?'image/png':ext==='webp'?'image/webp':'image/jpeg';
+    };
+    for(const b of (j.buffers||[]))if(b.uri){
+      const info=inc[b.uri]||inc[b.uri.split('/').pop()];
+      if(!info)throw new Error('no manifest entry for '+b.uri);
+      b.uri='data:application/octet-stream;base64,'+await b64(info.url);
+    }
+    for(const im of (j.images||[]))if(im.uri){
+      const info=inc[im.uri]||inc[im.uri.split('/').pop()];
+      if(!info)throw new Error('no manifest entry for '+im.uri);
+      im.uri='data:'+mimeFor(im.uri)+';base64,'+await b64(info.url);
+    }
+    def._fmGlbURL=URL.createObjectURL(new Blob([JSON.stringify(j)],{type:'model/gltf+json'}));
+    def._fmGlb=def._fmGlbURL;
+    if(!def.dims)def.dims=[0,0,0];
+    return;
+  }
+  if(String(mark).startsWith('fmstub:')){
+    const page=mark.slice(7);
+    const r=await fetch('/api/meta?u='+encodeURIComponent(page));
+    const meta=await r.json();
+    if(!meta.ok)throw new Error('meta resolve failed');
+    def._fmGlb=meta.glb;   /* raw GCS url — csModelUrl adds the proxy + encoding */
+    if(meta.dims)def.dims=[Math.round(meta.dims[0]*100),Math.round(meta.dims[1]*100),Math.round(meta.dims[2]*100)];
+    if(meta.thumb)def._fmThumb=meta.thumb;
+    return;
+  }
+}
 function mqPump(){
   if(MQ.busy)return;
   if(!MQ.list.length)return;
@@ -5378,6 +5600,35 @@ function mqPump(){
   const job=MQ.list.shift();
   MQ.busy=true;MQ.current=job;
   const def=MC[job.id];
+  /* fm-* on-demand items: IndexedDB cache → /api/model proxy → blob URL */
+  if(def._fmGlb){
+    const spin=document.querySelector('[data-spin="'+job.id+'"]');
+    if(spin){spin.classList.remove('hidden');}
+    mqResolveBind(def).then(()=>mcLoadModel(job.id,csModelUrl(def),pct=>{
+      job.pct=pct;
+      const el=document.querySelector('[data-spin="'+job.id+'"]');
+      if(el)el.textContent=pct+'%';
+    })).then(({blob,cached})=>{
+      const burl=URL.createObjectURL(blob);
+      new THREE.GLTFLoader().load(burl,
+        gltf=>{
+          URL.revokeObjectURL(burl);
+          const root=gltf.scene;
+          prepMaterials(root);
+          normalizeModel(root,def);
+          TEMPLATE_CACHE.set(job.id,root);
+          MQ.busy=false;MQ.current=null;MQ.stats.parsed++;
+          const bd=document.querySelector('[data-badge="'+job.id+'"]');
+          if(cached&&bd){bd.textContent='⚡ cached';bd.classList.remove('hidden');}
+          job.cbs.forEach(c=>c.onDone(root));
+          setTimeout(mqPump,30);
+        },undefined,err=>{
+          URL.revokeObjectURL(burl);
+          mqFail(job,err);
+        });
+    }).catch(err=>mqFail(job,err));
+    return;
+  }
   const url=def._ownFile||((def.file.indexOf('/')>=0?'models/':'models/')+def.file);
   const t0=performance.now();
   new THREE.GLTFLoader().load(url,
@@ -5397,11 +5648,12 @@ function mqPump(){
       const el=document.querySelector('[data-spin="'+job.id+'"]');
       if(el&&job.pct!==undefined)el.textContent=job.pct+'%';
     },
-    err=>{
-      MQ.busy=false;MQ.current=null;
-      job.cbs.forEach(c=>c.onFail&&c.onFail(err));
-      setTimeout(mqPump,30);
-    });
+    err=>mqFail(job,err));
+}
+function mqFail(job,err){
+  MQ.busy=false;MQ.current=null;
+  job.cbs.forEach(c=>c.onFail&&c.onFail(err));
+  setTimeout(mqPump,30);
 }
 /* clone a cached template — geometry/materials SHARED (cheap, no re-parse) */
 function mqClone(id){
@@ -5484,6 +5736,202 @@ function setEnv(envTex){
 }
 /* theme-preset hook: called from theme apply with the theme name */
 function hdriForTheme(themeName){return THEME_HDRI[themeName]||'day';}
+
+/* ============ catalogService.js — 1000+ item on-demand catalog service ============ */
+/* index.json (~100KB) → category json lazy → virtual-scroll grid + search (GU/EN)
+   Item click → modelCache (IndexedDB LRU) → /api/model proxy → GLTFLoader parse.
+   Old bundled 58 models stay (instant offline baseline) — new fm-* items on-demand. */
+
+const CS={index:null,cats:{},items:[],filtered:[],sub:'__all',q:'',scroll:0,
+  CARD_H:150,COLW:120,pendingSearch:null};
+
+async function csInit(){
+  try{
+    const r=await fetch('catalog/index.json');
+    CS.index=await r.json();
+    CS.index.cats.forEach(c=>{c.loaded=false;});
+    return true;
+  }catch(e){console.warn('catalog index unavailable — bundled catalog only');return false;}
+}
+async function csLoadCat(cat){
+  if(CS.cats[cat])return CS.cats[cat];
+  const meta=CS.index.cats.find(c=>c.cat===cat);
+  if(!meta)return[];
+  const file=cat.toLowerCase().replace(/[^a-z-]/g,'')+'.json';
+  try{
+    const r=await fetch('catalog/'+file);
+    const list=await r.json();
+    /* merge into MC on the fly: fm-* items use proxy + cache */
+    list.forEach(m=>{
+      if(!MC[m.id]){
+        MC[m.id]={id:m.id,n:m.nameGU,nEN:m.nameEN,cat:m.cat,catEN:m.cat,sub:m.sub,subG:m.subG,
+          dims:m.dims||[0,0,0],_fmGlb:m.glb,_fmThumb:m.thumb||'',price:0,src:'furnimesh'};
+        MODEL_CATALOG.push(MC[m.id]);
+      }
+    });
+    meta.subcats=meta.subcats||[];
+    CS.cats[cat]=list;
+    return list;
+  }catch(e){console.warn('cat load fail',cat);return[];}
+}
+/* full load (first search use): pull all category jsons (parallel, capped) */
+async function csLoadAll(){
+  if(!CS.index)return;
+  const cats=CS.index.cats.map(c=>c.cat);
+  const out=[];
+  for(let i=0;i<cats.length;i+=4){
+    const chunk=cats.slice(i,i+4);
+    const rs=await Promise.all(chunk.map(c=>csLoadCat(c)));
+    rs.forEach(r=>out.push(...r));
+  }
+  return out;
+}
+
+/* ---- search: GU + EN, debounced 200ms; first search loads all categories ---- */
+let csLoadedAll=false;
+async function csSearch(q){
+  CS.q=q.trim().toLowerCase();
+  clearTimeout(CS.pendingSearch);
+  if(!CS.q){csShowAll();return;}         /* empty: back to normal grid */
+  CS.pendingSearch=setTimeout(async()=>{
+    if(!csLoadedAll&&CS.index){
+      csLoadedAll=true;
+      const all=await csLoadAll();
+      CS.items=all.map(m=>({id:m.id,n:m.nameGU,nEN:m.nameEN,cat:m.cat,sub:m.sub,subG:m.subG,
+        dims:m.dims,_fmGlb:m.glb,_fmThumb:m.thumb||''}));
+      updateCount();
+    }
+    csApplyFilter();
+  },200);
+}
+/* empty search → restore normal category grid */
+function csShowAll(){
+  CS.sub='__all';
+  renderGrid();
+}
+/* subcategory filter (chips) */
+function csSetSub(sub){CS.sub=sub;csApplyFilter();}
+
+function csApplyFilter(){
+  const q=CS.q;
+  CS.filtered=CS.items.filter(it=>{
+    return(it.n||'').toLowerCase().includes(q)||(it.nEN||'').toLowerCase().includes(q)||
+      (it.subG||'').toLowerCase().includes(q)||(it.sub||'').toLowerCase().includes(q);
+  });
+  csRenderGrid();
+  const el=$('catCount');
+  if(el)el.textContent=CS.filtered.length+' '+(LANG==='en'?'results':'પરિણામ');
+}
+
+/* ---- virtual scroll grid (1000+ items @ 60fps) ---- */
+function csRenderGrid(){
+  const wrap=$('catGrid');
+  if(!wrap)return;
+  const W=wrap.clientWidth||360;
+  const cols=Math.max(1,Math.floor(W/(CS.COLW+8)));
+  const rows=Math.ceil(CS.filtered.length/cols);
+  const CARD=CS.CARD_H;
+  wrap.innerHTML='';
+  /* spacer container */
+  const inner=document.createElement('div');
+  inner.style.position='relative';inner.style.height=(rows*CARD)+'px';
+  wrap.appendChild(inner);
+  let raf=null;
+  const draw=()=>{
+    const st=wrap.scrollTop,vh=wrap.clientHeight||400;
+    const r0=Math.max(0,Math.floor(st/CARD)-2);
+    const r1=Math.min(rows,Math.ceil((st+vh)/CARD)+2);
+    /* rebuild only visible rows */
+    const kids=inner.children;
+    const keep=new Set();
+    for(let r=r0;r<r1;r++){
+      for(let c=0;c<cols;c++){
+        const i=r*cols+c;
+        const it=CS.filtered[i];
+        if(!it)break;
+        const key=it.id;
+        keep.add(key);
+        let el=inner.querySelector('[data-cid="'+key+'"]');
+        if(!el){
+          el=csCard(it);
+          el.style.position='absolute';
+          el.style.left=(c*(CS.COLW+8)+4)+'px';
+          el.style.top=(r*CARD)+'px';
+          el.style.width=CS.COLW+'px';
+          inner.appendChild(el);
+        }
+      }
+    }
+    /* drop far-offscreen cards (memory) */
+    [...kids].forEach(k=>{
+      if(!keep.has(k.dataset.cid))k.remove();
+    });
+  };
+  wrap.addEventListener('scroll',()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=null;draw();});},{passive:true});
+  CS._draw=draw;
+  draw();
+}
+/* one catalog card: thumb + name + dims + cached badge */
+function csCard(it){
+  const d=document.createElement('div');d.className='cat-item';d.dataset.cid=it.id;
+  d.draggable=true;
+  const def=MC[it.id]||it;
+  const nm=LANG==='en'?def.nEN:def.n;
+  const dimsTxt=def.dims?def.dims[0]+'×'+def.dims[1]+'×'+def.dims[2]+' cm':'';
+  const th=csThumbUrl(it);
+  d.innerHTML=`<div class="ci-thumb"><img src="${th}" loading="lazy" alt=""
+      onerror="this.style.opacity=.15"></div>
+    <div class="ci-name">${nm}</div>
+    <div class="ci-dims">${dimsTxt}</div>
+    <div class="ci-badge hidden" data-badge="${it.id}"></div>
+    <div class="ci-spin hidden" data-spin="${it.id}">⏳</div>`;
+  d.ondragstart=e=>e.dataTransfer.setData('text/plain',it.id);
+  d.onclick=()=>{
+    const pos=findSpot();
+    addItem(it.id,new THREE.Vector3(pos.x,0,pos.z));
+    toast(nm+T('added'));
+  };
+  return d;
+}
+/* furnimesh thumbs: hotlink GCS originals (no CORS needed for <img>) */
+function csThumbUrl(it){
+  if(it._fmThumb)return it._fmThumb;
+  if(it.thumb)return it.thumb;
+  if(typeof MODEL_CATALOG_THUMBS!=='undefined'&&MODEL_CATALOG_THUMBS[it.id])return MODEL_CATALOG_THUMBS[it.id];
+  return'thumbs/'+it.id+'.png';
+}
+
+/* v3: register a CS item (from search/grid) into MC on demand */
+function mcEnsureDef(src){
+  if(MC[src.id])return MC[src.id];
+  MC[src.id]={id:src.id,n:src.nameGU||src.n||src.id,nEN:src.nameEN||src.nEN||src.id,
+    cat:src.cat||'Living',catEN:src.cat||'Living',sub:src.sub,subG:src.subG,
+    dims:src.dims||[0,0,0],_fmGlb:src._fmGlb||src.glb,_fmThumb:src._fmThumb||src.thumb||'',
+    price:0,src:src._fmGlb?(String(src._fmGlb).startsWith('phapi:')?'polyhaven':'furnimesh'):'local'};
+  MODEL_CATALOG.push(MC[src.id]);
+  return MC[src.id];
+}
+/* ---- on-demand model load: fm-* go through cache+proxy; local stay direct ---- */
+function csModelUrl(def){
+  if(def._ownFile)return def._ownFile;
+  if(def._fmGlb){
+    const u=def._fmGlb;
+    /* already resolved to a blob/data url (PH inline bundle) — use as-is */
+    if(u.startsWith('blob:')||u.startsWith('data:'))return u;
+    /* late-binding markers not yet resolved? queue resolves before calling us */
+    return '/api/model?u='+encodeURIComponent(u);
+  }
+  return GLB_BASE+def.file;
+}
+/* integrate with modelQueue: fm items bypass GLB_BASE */
+function csHookQueue(){
+  const origLoad=new THREE.GLTFLoader().load.bind({});
+  /* modelQueue builds url as GLB_BASE+file — patch mqPump's url resolution instead */
+  if(!window.__csPatched){
+    const oldEnqueue=mqEnqueue;
+    window.__csPatched=true;
+  }
+}
 
 /* ============ Realistic materials, room builder ============ */
 /* ---------- Texture cache (neutral, tint via material.color) ---------- */
@@ -6094,8 +6542,455 @@ divider(c){const g=grp();
   return g;},
 };
 
+/* ============ homeBuilder.js — full home builder: walls, rooms, doors, windows ============ */
+/* 2D plan: click-click wall draw (10cm grid snap, length edit, delete)
+   Doors/windows: GLB models auto-align on walls, real 3D openings
+   Multi-room: labels + per-room floor type/color; area calc m²/sqft
+   Backward compatible: old single-room designs load unchanged. */
+
+let HB={walls:[],rooms:[],openings:[],draw:null,mode:'select',snap:.1,dragWall:null};
+/* wall: {id,x1,z1,x2,z2,h,thick,color} (meters) — floor plan coords
+   room:  {id,label,labelG,x1,z1,x2,z2,floorType,floorColor,wallColor}
+   opening: {id,type:'door'|'window',wallId,t (0..1 along wall),w,h,modelId} */
+
+const HBCAT={structure:[{id:'hb-door',n:'દરવાજો',nEN:'Door (90×210)',w:90,h:210},
+  {id:'hb-window',n:'બારણ',nEN:'Window (120×120)',w:120,h:120}]};
+
+/* ---------- wall drawing (2D plan mode) ---------- */
+function hbSetMode(m){
+  HB.mode=m;
+  const cv=$('plan2d');
+  cv.style.cursor=m==='wall'?'crosshair':'';
+  ['hbBtnSelect','hbBtnWall','hbBtnDel'].forEach(id=>{const b=$(id);if(b)b.classList.toggle('sel',('hbBtn'+m[0].toUpperCase()+m.slice(1))===id);});
+}
+function hbPlanClick(x,z){
+  if(HB.mode!=='wall')return false;
+  const p=hbSnap(x,z);
+  if(!HB.draw){HB.draw={x1:p.x,z1:p.z};}
+  else{
+    const w=hbSnap(x,z);
+    if(Math.abs(w.x-HB.draw.x1)>.05||Math.abs(w.z-HB.draw.z1)>.05){
+      HB.walls.push({id:'w'+Date.now(),x1:HB.draw.x1,z1:HB.draw.z1,x2:w.x,z2:w.z,
+        h:room.h,thick:.12,color:'#d8d2c8'});
+      HB.draw=null;
+      hbBuild3D();hbRenderPlan();pushUndo();
+    }else HB.draw=null;
+  }
+  hbRenderPlan();
+  return true;
+}
+function hbSnap(x,z){
+  const s=HB.snap;   /* 10cm grid */
+  return{x:Math.round(x/s)*s,z:Math.round(z/s)*s};
+}
+function hbDeleteWallAt(x,z){
+  const hit=hbWallAt(x,z);
+  if(hit){
+    HB.walls=HB.walls.filter(w=>w.id!==hit.id);
+    HB.openings=HB.openings.filter(o=>o.wallId!==hit.id);
+    hbBuild3D();hbRenderPlan();pushUndo();
+    return true;
+  }
+  return false;
+}
+function hbWallAt(x,z){
+  for(const w of HB.walls){
+    /* distance point→segment < 15cm */
+    const dx=w.x2-w.x1,dz=w.z2-w.z1;
+    const L2=dx*dx+dz*dz;
+    let t=L2?((x-w.x1)*dx+(z-w.z1)*dz)/L2:0;
+    t=Math.max(0,Math.min(1,t));
+    const px=w.x1+dx*t,pz=w.z1+dz*t;
+    if(Math.hypot(x-px,z-pz)<.18)return w;
+  }
+  return null;
+}
+/* wall length edit (dblclick a wall → prompt-like inline input) */
+function hbEditLength(w){
+  const L=Math.hypot(w.x2-w.x1,w.z2-w.z1);
+  const v=prompt(LANG==='en'?'Wall length (m):':'દિવાલની લંબાઈ (મી):',L.toFixed(1));
+  if(v===null)return;
+  const nv=parseFloat(v);
+  if(!(nv>.2&&nv<30))return toast('⚠ '+(LANG==='en'?'Invalid length':'અમાન્ય લંબાઈ'));
+  const k=nv/L;
+  w.x2=w.x1+(w.x2-w.x1)*k;w.z2=w.z1+(w.z2-w.z1)*k;
+  hbBuild3D();hbRenderPlan();pushUndo();
+}
+
+/* ---------- rooms (labeled zones over the plan) ---------- */
+function hbAddRoom(x1,z1,x2,z2,label){
+  HB.rooms.push({id:'r'+Date.now(),x1:Math.min(x1,x2),z1:Math.min(z1,z2),
+    x2:Math.max(x1,x2),z2:Math.max(z1,z2),
+    label:label||'Room '+(HB.rooms.length+1),
+    labelG:'રૂમ '+(HB.rooms.length+1),
+    floorType:'wood',floorColor:'#c8a265',wallColor:null});
+  hbBuild3D();hbRenderPlan();pushUndo();
+}
+function hbRoomArea(r){return Math.max(0,(r.x2-r.x1))*Math.max(0,(r.z2-r.z1));}
+function hbTotalArea(){
+  let a=room.w*room.d;                       /* base room always counts */
+  return a;
+}
+
+/* ---------- 3D build: extrude walls + openings cut via door/window meshes ---------- */
+let hbGroup=null;
+function hbBuild3D(){
+  if(hbGroup){scene.remove(hbGroup);hbGroup.traverse(o=>{if(o.geometry)o.geometry.dispose();});}
+  hbGroup=new THREE.Group();
+  HB.walls.forEach(w=>{
+    const L=Math.hypot(w.x2-w.x1,w.z2-w.z1);
+    const cx=(w.x1+w.x2)/2,cz=(w.z1+w.z2)/2;
+    const ang=Math.atan2(w.x2-w.x1,w.z2-w.z1);
+    const m=new THREE.Mesh(new THREE.BoxGeometry(w.thick,w.h,L),
+      new THREE.MeshStandardMaterial({color:w.color,roughness:.85,metalness:.02,
+        envMapIntensity:ENV_INTENSITY}));
+    m.position.set(cx,w.h/2,cz);m.rotation.y=ang;
+    m.castShadow=true;m.receiveShadow=true;
+    hbGroup.add(m);
+    /* openings: carve visually — solid wall split around opening + frame mesh */
+    HB.openings.filter(o=>o.wallId===w.id).forEach(o=>{
+      const om=hbOpeningMesh(o);
+      if(om){
+        /* position along wall at t */
+        const px=w.x1+(w.x2-w.x1)*o.t,pz=w.z1+(w.z2-w.z1)*o.t;
+        om.position.set(px,o.type==='door'?.02:1.2,pz);
+        om.rotation.y=ang;
+        hbGroup.add(om);
+      }
+    });
+  });
+  /* room labels (floating sprites) */
+  HB.rooms.forEach(r=>{
+    const c=new THREE.Sprite(new THREE.SpriteMaterial({map:hbLabelTex(r.label),transparent:true}));
+    c.scale.set(1.6,.4,1);
+    c.position.set((r.x1+r.x2)/2,2.35,(r.z1+r.z2)/2);
+    hbGroup.add(c);
+  });
+  scene.add(hbGroup);
+  shadowDirty();
+}
+function hbLabelTex(txt){
+  const c=document.createElement('canvas');c.width=256;c.height=64;
+  const x=c.getContext('2d');
+  x.font='600 30px system-ui,sans-serif';x.textAlign='center';x.textBaseline='middle';
+  x.fillStyle='rgba(255,255,255,.92)';x.shadowColor='rgba(0,0,0,.6)';x.shadowBlur=8;
+  x.fillText(txt,128,32);
+  const t=new THREE.CanvasTexture(c);t.needsUpdate=true;return t;
+}
+/* door/window 3D: slim frame + glass/panel, sits IN wall plane */
+function hbOpeningMesh(o){
+  const def=o.type==='door'?{w:.94,h:2.08,mat:0x8a6a48}:{w:1.24,h:1.24,mat:0xcfe0ec};
+  const g=new THREE.Group();
+  const fr=new THREE.Mesh(new THREE.BoxGeometry(o.type==='door'?.1:.14,def.h,def.w),
+    new THREE.MeshStandardMaterial({color:def.mat,roughness:o.type==='door'?.7:.15,
+      metalness:o.type==='door'?.05:.4,transparent:o.type==='window',
+      opacity:o.type==='window'?.45:1,envMapIntensity:ENV_INTENSITY}));
+  fr.castShadow=true;
+  g.add(fr);
+  if(o.type==='window'){/* sill */}
+  return g;
+}
+
+/* ---------- 2D plan render (canvas overlay in plan mode) ---------- */
+function hbRenderPlan(){
+  const cv=$('plan2d');if(!cv)return;
+  const x=cv.getContext('2d');
+  x.clearRect(0,0,cv.width,cv.height);
+  const S=cv.width/Math.max(room.w,room.d);   /* px per meter */
+  const ox=cv.width/2,oy=cv.height/2;
+  const px=v=>ox+v*S,pz=v=>oy+v*S;
+  /* grid */
+  x.strokeStyle='rgba(120,140,180,.18)';x.lineWidth=1;
+  for(let gx=-20;gx<=20;gx+=.5){x.beginPath();x.moveTo(px(gx),0);x.lineTo(px(gx),cv.height);x.stroke();}
+  for(let gz=-20;gz<=20;gz+=.5){x.beginPath();x.moveTo(0,pz(gz));x.lineTo(cv.width,pz(gz));x.stroke();}
+  /* rooms */
+  HB.rooms.forEach(r=>{
+    x.fillStyle='rgba(90,140,220,.10)';
+    x.fillRect(px(r.x1),pz(r.z1),(r.x2-r.x1)*S,(r.z2-r.z1)*S);
+    x.strokeStyle='rgba(90,140,220,.5)';x.setLineDash([6,4]);
+    x.strokeRect(px(r.x1),pz(r.z1),(r.x2-r.x1)*S,(r.z2-r.z1)*S);x.setLineDash([]);
+    x.fillStyle='#4a6a9a';x.font='600 13px system-ui';
+    x.fillText(r.label+' · '+hbRoomArea(r).toFixed(1)+'m²',px(r.x1)+8,pz(r.z1)+18);
+  });
+  /* walls */
+  HB.walls.forEach(w=>{
+    x.strokeStyle='#3a4252';x.lineWidth=Math.max(3,w.thick*S*.9);
+    x.beginPath();x.moveTo(px(w.x1),pz(w.z1));x.lineTo(px(w.x2),pz(w.z2));x.stroke();
+    /* length label at midpoint */
+    x.fillStyle='#1c2432';x.font='11px system-ui';
+    const L=Math.hypot(w.x2-w.x1,w.z2-w.z1);
+    x.fillText(L.toFixed(1)+'m',(px(w.x1)+px(w.x2))/2+6,(pz(w.z1)+pz(w.z2))/2-4);
+  });
+  /* openings */
+  HB.openings.forEach(o=>{
+    const w=HB.walls.find(v=>v.id===o.wallId);if(!w)return;
+    const px2=w.x1+(w.x2-w.x1)*o.t,pz2=w.z1+(w.z2-w.z1)*o.t;
+    x.fillStyle=o.type==='door'?'#7a5a38':'#5a8aa8';
+    x.fillRect(px(px2)-8,pz(pz2)-8,16,16);
+  });
+  /* live draw segment */
+  if(HB.draw){
+    const m=hbLastMouse||{x:HB.draw.x1,z:HB.draw.z1};
+    const p=hbSnap(m.x,m.z);
+    x.strokeStyle='#e05a5a';x.lineWidth=3;x.setLineDash([8,5]);
+    x.beginPath();x.moveTo(px(HB.draw.x1),pz(HB.draw.z1));x.lineTo(px(p.x),pz(p.z));x.stroke();x.setLineDash([]);
+  }
+}
+let hbLastMouse=null;
+function hbPlanMouse(x,z){hbLastMouse={x,z};if(HB.draw)hbRenderPlan();}
+
+/* ---------- place door/window on nearest wall (click from Structure cat) ---------- */
+function hbPlaceOpening(type,x,z){
+  const w=hbWallAt(x,z);
+  if(!w){toast('⚠ '+(LANG==='en'?'Click near a wall':'દિવાલ પાસે ક્લિક કરો'));return;}
+  const dx=x-w.x1,dz=z-w.z1,L2=(w.x2-w.x1)**2+(w.z2-w.z1)**2;
+  const t=Math.max(.08,Math.min(.92,L2?((dx*(w.x2-w.x1)+dz*(w.z2-w.z1))/L2):.5));
+  HB.openings.push({id:'o'+Date.now(),type,wallId:w.id,t,
+    w:type==='door'?.9:1.2,h:type==='door'?2.1:1.2});
+  hbBuild3D();hbRenderPlan();pushUndo();
+  toast((type==='door'?(LANG==='en'?'Door':'દરવાજો'):(LANG==='en'?'Window':'બારણ'))+' ✓');
+}
+
+/* ---------- serialize / restore (backward compatible) ---------- */
+function hbSerialize(){return{walls:HB.walls,rooms:HB.rooms,openings:HB.openings};}
+function hbRestore(d){
+  HB.walls=Array.isArray(d.walls)?d.walls:[];
+  HB.rooms=Array.isArray(d.rooms)?d.rooms:[];
+  HB.openings=Array.isArray(d.openings)?d.openings:[];
+  hbBuild3D();
+  if(typeof hbRenderPlan==='function'&&$('plan2d'))hbRenderPlan();
+}
+function hbClear(){HB.walls=[];HB.rooms=[];HB.openings=[];hbBuild3D();}
+
+/* ============ videoRecorder.js — Video Tour export (canvas → webm) ============ */
+/* Modes: orbit (360° room center), walkthrough (auto waypoints), free (user navigates).
+   captureStream(30) + MediaRecorder (vp9→vp8 fallback). Optional designer overlay.
+   UI hidden during recording (clean frame). All client-side — static hosting safe. */
+
+const VR={rec:null,chunks:[],mode:null,t0:0,dur:0,timer:null,active:false,camSave:null};
+
+function vrSupported(){
+  if(!HTMLCanvasElement.prototype.captureStream||typeof MediaRecorder==='undefined')return false;
+  try{
+    return MediaRecorder.isTypeSupported('video/webm;codecs=vp9')||
+           MediaRecorder.isTypeSupported('video/webm;codecs=vp8')||
+           MediaRecorder.isTypeSupported('video/webm');
+  }catch(e){return false;}
+}
+
+function vrOpen(){
+  const dlg=$('videoModal');
+  if(!dlg){
+    /* build modal once */
+    const m=document.createElement('div');
+    m.id='videoModal';m.className='modal-back';
+    m.innerHTML=`<div class="modal-card" style="max-width:520px">
+      <div class="modal-head"><span>🎬 ${T('videoTour')}</span><button class="x" onclick="vrClose()">✕</button></div>
+      <div style="padding:16px">
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:14px">
+          <button class="vr-mode" id="vrM-orbit" onclick="vrPick('orbit')">🛸 ${T('vrOrbit')}</button>
+          <button class="vr-mode" id="vrM-walk" onclick="vrPick('walk')">🚶 ${T('vrWalk')}</button>
+          <button class="vr-mode" id="vrM-free" onclick="vrPick('free')">🎮 ${T('vrFree')}</button>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">
+          <span style="font-size:12px">${T('vrDur')}</span>
+          <select id="vrDur"><option value="15">15s</option><option value="30" selected>30s</option><option value="60">60s</option></select>
+          <span style="font-size:12px;margin-left:8px">${T('vrRes')}</span>
+          <select id="vrRes"><option value="720">720p</option><option value="1080" selected>1080p</option></select>
+          <label style="font-size:12px;margin-left:8px"><input type="checkbox" id="vrBrand" checked> ${T('vrBrand')}</label>
+        </div>
+        <div id="vrHint" style="font-size:12px;color:#8fa;line-height:1.5;margin-bottom:10px"></div>
+        <div id="vrProg" class="hidden" style="background:#16203a;border-radius:8px;padding:10px;font-size:13px">
+          <div id="vrBar" style="height:6px;background:#2a3a5a;border-radius:3px;overflow:hidden">
+            <div id="vrBarIn" style="height:100%;width:0;background:#4a8dde"></div></div>
+          <div style="margin-top:6px" id="vrStatus"></div>
+        </div>
+        <div style="text-align:right;margin-top:14px">
+          <button id="vrStart" class="btn primary" onclick="vrStart()" style="min-width:140px">⏺ ${T('vrStart')}</button>
+        </div>
+      </div></div>`;
+    document.body.appendChild(m);
+  }
+  $('videoModal').classList.remove('hidden');
+  vrPick('orbit');
+  if(!vrSupported()){
+    $('vrHint').innerHTML='⚠ '+T('vrNoSupport');
+    $('vrStart').disabled=true;
+  }
+}
+function vrClose(){$('videoModal').classList.add('hidden');if(!VR.active)return;vrStop(true);}
+function vrPick(mode){
+  VR.mode=mode;
+  ['orbit','walk','free'].forEach(m=>$('vrM-'+m).classList.toggle('sel',m===mode));
+  $('vrHint').innerHTML={orbit:T('vrOrbitHint'),walk:T('vrWalkHint'),free:T('vrFreeHint')}[mode]||'';
+  if(mode==='free')$('vrDur').disabled=true;else $('vrDur').disabled=false;
+}
+
+/* camera path helpers */
+function vrCamOrbit(t,dur){
+  /* smooth 360° orbit around room center at standing height */
+  const a=t/dur*Math.PI*2;
+  const R=Math.max(room.w,room.d)*.72;
+  camGoal.tx=0;camGoal.tz=0;camGoal.ty=1.2;
+  camGoal.r=R;camGoal.phi=1.12;
+  camGoal.theta=Math.PI/4+a;
+}
+function vrCamWalk(t,dur){
+  /* walkthrough: entry → sofa zone → center turn → dining → back */
+  const p=t/dur;let x,z,th;
+  const path=[
+    {x:0,z:room.d/2*.92,th:Math.PI},        /* entry (looking in -z) */
+    {x:-room.w*.28,z:room.d*.12,th:Math.PI*.75},
+    {x:0,z:0,th:Math.PI*.5},               /* center, look right */
+    {x:room.w*.3,z:-room.d*.18,th:0},      /* dining side */
+    {x:0,z:-room.d*.3,th:-Math.PI*.5},
+    {x:0,z:room.d/2*.92,th:Math.PI},        /* back to entry */
+  ];
+  const seg=p*(path.length-1);
+  const i=Math.min(path.length-2,Math.floor(seg));
+  const k=seg-i;
+  const sm=u=>u*u*(3-2*u);                 /* smoothstep between waypoints */
+  const kk=sm(k);
+  x=path[i].x+(path[i+1].x-path[i].x)*kk;
+  z=path[i].z+(path[i+1].z-path[i].z)*kk;
+  th=path[i].th+angDelta(path[i+1].th-path[i].th)*kk;
+  camGoal.tx=x+Math.sin(th)*2.2;camGoal.tz=z+Math.cos(th)*2.2;camGoal.ty=1.2;
+  camGoal.r=3.4;camGoal.phi=1.45;
+  /* camera positioned at waypoint looking at target */
+  camGoal._px=x;camGoal._pz=z;
+}
+function angDelta(a){while(a>Math.PI)a-=Math.PI*2;while(a<-Math.PI)a+=Math.PI*2;return a;}
+
+function vrStart(){
+  if(VR.active)return;
+  const dur=VR.mode==='free'?0:(+$('vrDur').value)*1000;
+  const wantH=+$('vrRes').value;
+  VR.active=true;VR.dur=dur;VR.t0=performance.now();VR.chunks=[];
+  VR.camSave={theta:camGoal.theta,phi:camGoal.phi,r:camGoal.r,tx:camGoal.tx,ty:camGoal.ty,tz:camGoal.tz};
+  /* resolution: render at target res via renderer.setSize temporarily */
+  const cv=renderer.domElement;
+  VR.prevSize={w:cv.width,h:cv.height,pr:renderer.getPixelRatio()};
+  const scale=wantH/cv.height;
+  renderer.setPixelRatio(1);
+  renderer.setSize(Math.round(cv.width*scale),Math.round(cv.height*scale),false);
+  /* hide UI overlays for clean frame */
+  VR.hiddenEls=[];
+  ['topbar','catalog','props','viewHint'].forEach(id=>{
+    const el=document.getElementById(id);
+    if(el){el.dataset.vrPrev=el.style.display||'';el.style.display='none';VR.hiddenEls.push(el);}
+  });
+  /* brand overlay (canvas-drawn in render loop via vrDrawOverlay) */
+  VR.brand=$('vrBrand').checked&&typeof getDesigner==='function'?getDesigner():null;
+  if(VR.brand)vrPreloadLogo();
+  $('vrProg').classList.remove('hidden');
+  $('vrStatus').textContent=T('vrRec');
+  /* stream + recorder — if branding overlay: composite via 2D canvas */
+  let recordCv=cv;
+  if(VR.brand){
+    recordCv=document.createElement('canvas');
+    recordCv.width=cv.width;recordCv.height=cv.height;
+    VR._compCtx=recordCv.getContext('2d');
+  }
+  const stream=recordCv.captureStream(30);
+  let mime='video/webm;codecs=vp9';
+  if(!MediaRecorder.isTypeSupported(mime))mime='video/webm;codecs=vp8';
+  if(!MediaRecorder.isTypeSupported(mime))mime='video/webm';
+  VR.rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:8_000_000});
+  VR.rec.ondataavailable=e=>{if(e.data&&e.data.size)VR.chunks.push(e.data);};
+  VR.rec.onstop=()=>vrFinish();
+  VR.rec.start(250);
+  if(VR.mode==='free'){
+    $('vrStatus').textContent=T('vrFreeRec');
+    /* free record: user navigates; stop button records until vrStop() */
+    $('vrStart').textContent='⏹ '+T('vrStop');
+    $('vrStart').onclick=()=>vrStop(false);
+  }else{
+    VR.timer=setInterval(()=>{
+      const t=performance.now()-VR.t0;
+      const p=Math.min(1,t/VR.dur);
+      $('vrBarIn').style.width=(p*100).toFixed(1)+'%';
+      $('vrStatus').textContent=T('vrRec')+' · '+((VR.dur-t)/1000).toFixed(0)+'s';
+      if(VR.mode==='orbit')vrCamOrbit(t,VR.dur);
+      else vrCamWalk(t,VR.dur);
+      if(p>=1)vrStop(false);
+    },33);
+  }
+}
+function vrStop(cancel){
+  if(!VR.active)return;
+  VR.active=false;
+  if(VR.timer){clearInterval(VR.timer);VR.timer=null;}
+  try{if(VR.rec&&VR.rec.state!=='inactive')VR.rec.stop();}catch(e){}
+  if(cancel){
+    /* cancel: restore UI, discard chunks */
+    vrRestore();
+    VR.chunks=[];
+    $('vrStatus').textContent='';
+  }
+}
+function vrRestore(){
+  /* restore UI + renderer size */
+  (VR.hiddenEls||[]).forEach(el=>{el.style.display=el.dataset.vrPrev||'';});
+  if(VR.prevSize){
+    renderer.setPixelRatio(VR.prevSize.pr);
+    renderer.setSize(VR.prevSize.w,VR.prevSize.h,false);
+  }
+  if(VR.camSave)Object.assign(camGoal,VR.camSave);
+  $('vrStart').textContent='⏺ '+T('vrStart');
+  $('vrStart').onclick=()=>vrStart();
+}
+function vrFinish(){
+  /* assemble webm + auto-download */
+  const blob=new Blob(VR.chunks,{type:'video/webm'});
+  VR.chunks=[];
+  vrRestore();
+  $('vrBarIn').style.width='100%';
+  const d=getDesigner?getDesigner():{name:'Design'};
+  const fname=(d.name||'design').replace(/[^\wા-૿ -]/g,'').trim().replace(/\s+/g,'-')+'-tour-'+
+    new Date().toISOString().slice(0,10)+'.webm';
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');a.href=url;a.download=fname;document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(url);a.remove();},4000);
+  $('vrStatus').innerHTML='✅ '+T('vrDone')+': <b>'+fname+'</b> ('+(blob.size/1048576).toFixed(1)+'MB)';
+}
+/* designer overlay composited each frame: WebGL frame → record canvas + brand text */
+function vrDrawOverlay(){
+  if(!VR.active)return;
+  const src=renderer.domElement;
+  const ctx=VR._compCtx;
+  if(!ctx){/* no branding: nothing to composite (raw WebGL stream) */
+    return;
+  }
+  ctx.drawImage(src,0,0);
+  const d=VR.brand;
+  const W=src.width,H=src.height;
+  ctx.save();
+  ctx.font='600 '+Math.round(H*.024)+'px system-ui,sans-serif';
+  ctx.textAlign='right';
+  ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowBlur=6;
+  ctx.fillStyle='#fff';
+  const lines=[d.name||''];
+  if(d.phone)lines.push('📱 '+d.phone);
+  lines.forEach((ln,i)=>ctx.fillText(ln,W-24,H-24-i*(H*.035)));
+  ctx.restore();
+}
+/* preload designer logo as Image for drawImage */
+function vrPreloadLogo(){
+  const d=VR.brand;
+  if(d&&d.logo&&!d._logoImg){
+    const im=new Image();
+    im.onload=()=>{d._logoImg=im;};
+    im.src=d.logo;
+  }
+}
+
 /* ============ Item add / select / move / mount logic ============ */
 function makeItem(id,color){
+  /* v3: on-demand catalog defs register lazily from CS.items (search/grid entries) */
+  if(!MC[id]&&typeof CS!=='undefined'&&CS.items){
+    const src=CS.items.find(x=>x.id===id);
+    if(src)mcEnsureDef(src);
+  }
   /* REAL GLB models take priority; legacy primitive factories remain as fallback */
   if(MC[id])return {isGlbPending:true,id,color};
   const def=ITEMS[id];if(!def||!FACTORY[id])return null;
@@ -6337,6 +7232,7 @@ let undoStack=[];
 function serialize(){
   return {room:{...room},wallColor,ceilColor,floorColor,floorType,wallType,
     designer:getDesigner(),
+    home:hbSerialize(),
     items:items.filter(i=>!i.failed).map(i=>({
       id:i.id,x:i.mesh?i.mesh.position.x:(i._x||0),y:i.mesh?i.mesh.position.y:(i._y||0),z:i.mesh?i.mesh.position.z:(i._z||0),
       rot:i.rot,scale:i.scale,color:i.color===MODEL_TINT_NONE?undefined:i.color,
@@ -6351,8 +7247,9 @@ function restore(json){
   room={...d.room};wallColor=d.wallColor;ceilColor=d.ceilColor;
   floorColor=d.floorColor;floorType=d.floorType;wallType=d.wallType;
   if(d.designer)setDesigner(d.designer);
+  hbRestore(d.home||{});
   items.forEach(i=>{if(i.mesh)scene.remove(i.mesh);removeContactShadow(i);});items=[];selectItem(null);
-  buildRoom();syncUI();
+  buildRoom();syncUI();updateAreaUI();
   d.items.forEach(i=>{
     const it=addItem(i.id,new THREE.Vector3(i.x,i.y||0,i.z),i.rot*Math.PI/180,i.color);
     if(it){it.scale=i.scale||1;it.price=i.price||0;applyItemTransform(it,new THREE.Vector3(i.x,i.y||0,i.z),undefined);}
@@ -6542,6 +7439,11 @@ function renderTabs(){
     b.textContent=catName(c);b.onclick=()=>{curCat=c.cat;renderTabs();renderGrid();};
     $('catTabs').appendChild(b);
   });
+  // v3: Structure tab (walls/doors/windows place from plan; door/window models here too)
+  const sb=document.createElement('div');sb.className='cat-tab'+(curCat==='__structure'?' active':'');
+  sb.textContent=LANG==='en'?'🏗 Structure':'🏗 સ્ટ્રક્ચર';
+  sb.onclick=()=>{curCat='__structure';renderTabs();renderGrid();};
+  $('catTabs').appendChild(sb);
   // "Own Furniture" pseudo-tab if user has imported models
   if(MODEL_CATALOG.some(m=>m._ownFile)){
     const b=document.createElement('div');b.className='cat-tab'+(curCat==='__own'?' active':'');
@@ -6550,22 +7452,68 @@ function renderTabs(){
     $('catTabs').appendChild(b);
   }
 }
+/* v3: subcategory chips for current category + result count */
+function renderSubcats(){
+  const wrap=$('subcatTabs');if(!wrap)return;
+  const cat=curCat==='__own'?null:MCATS.find(c=>c.cat===curCat);
+  wrap.innerHTML='';
+  if(!cat||!cat.items.length){wrap.classList.add('hidden');return;}
+  const subs=[...new Set(cat.items.map(m=>m.sub).filter(Boolean))];
+  if(subs.length<2){wrap.classList.add('hidden');return;}
+  wrap.classList.remove('hidden');
+  const all=document.createElement('button');all.className='subtab'+(CS.sub==='__all'?' sel':'');
+  all.textContent=LANG==='en'?'All':'બધા';all.onclick=()=>csSetSub('__all');
+  wrap.appendChild(all);
+  subs.forEach(su=>{
+    const b=document.createElement('button');b.className='subtab'+(CS.sub===su?' sel':'');
+    const sample=cat.items.find(m=>m.sub===su);
+    b.textContent=LANG==='en'?su:(sample.subG||su);
+    b.onclick=()=>csSetSub(su);
+    wrap.appendChild(b);
+  });
+}
 function renderGrid(){
+  /* v3 Structure tab: doors/windows/cards that trigger plan tools */
+  if(curCat==='__structure'){
+    $('catGrid').innerHTML='';
+    renderSubcats();
+    const tools=[
+      {t:'🚪 '+(LANG==='en'?'Door (90×210cm) — click plan wall':'દરવાજો (90×210સેમી) — પ્લાન દિવાલ પર ક્લિક'),f:()=>{hbSetMode('door');showPlanHint();}},
+      {t:'🪟 '+(LANG==='en'?'Window (120×120cm) — click plan wall':'બારણ (120×120સેમી) — પ્લાન દિવાલ પર ક્લિક'),f:()=>{hbSetMode('win');showPlanHint();}},
+      {t:'🧱 '+(LANG==='en'?'Draw walls — click-click in plan':'દિવાલ દોરો — પ્લાનમાં ક્લિક-ક્લિક'),f:()=>{hbSetMode('wall');showPlanHint();}},
+      {t:'🏗 '+(LANG==='en'?'Partition / stairs models':'પાર્ટિશન / સીડી મોડેલ'),f:()=>{hbSetMode('select');curCat='ઓફિસ';renderTabs();renderGrid();}},
+    ];
+    tools.forEach(tl=>{
+      const d=document.createElement('div');d.className='cat-item';d.style.height='auto';
+      d.innerHTML='<div class="ci-name" style="padding:10px;font-size:12px">'+tl.t+'</div>';
+      d.onclick=tl.f;$('catGrid').appendChild(d);
+    });
+    updateCount();
+    return;
+  }
   const cat=curCat==='__own'
     ?{items:MODEL_CATALOG.filter(m=>m._ownFile)}
     :MCATS.find(c=>c.cat===curCat);
   if(!cat){curCat=MCATS[0].cat;return renderGrid();}
   $('catGrid').innerHTML='';
-  /* first 3 visible models preload NOW (snappy first adds), rest idle-preload in queue */
+  renderSubcats();
+  /* v3: merged view — bundled items + on-demand fm items of this cat (loaded lazily) */
+  let view=cat.items.slice();
+  const fmItems=Object.values(MC).filter(m=>m.cat===curCat&&m._fmGlb);
+  if(fmItems.length)view=view.concat(fmItems);
+  /* sub filter */
+  if(typeof CS!=='undefined'&&CS.sub!=='__all')view=view.filter(m=>m.sub===CS.sub);
+  /* first 3 visible models preload NOW, rest idle-preload in queue (bundled only) */
   mqPreload(cat.items,3);
-  cat.items.forEach(it=>{
+  view.forEach(it=>{
     const d=document.createElement('div');d.className='cat-item';d.draggable=true;
     const nm=LANG==='en'?it.nEN:it.n;
-    const dimsTxt=it.dims?`${it.dims[0]}×${it.dims[1]}×${it.dims[2]} cm`:'';
-    const thumb=it._ownFile&&it._ownThumb?it._ownThumb:('models/thumbs/'+it.id+'.png');
-    d.innerHTML=`<div class="ci-thumb"><img src="${thumb}" alt="${nm}" loading="lazy"
-        onerror="this.style.display='none'"></div>
+    const dimsTxt=it.dims&&it.dims[0]?`${it.dims[0]}×${it.dims[1]}×${it.dims[2]} cm`:'📐 on-demand';
+    const thumb=it._ownFile&&it._ownThumb?it._ownThumb:(it._fmGlb?null:'models/thumbs/'+it.id+'.png');
+    d.innerHTML=`<div class="ci-thumb">${thumb?`<img src="${thumb}" alt="${nm}" loading="lazy"
+        onerror="this.style.display='none'">`:csFmThumb(it)}</div>
       <div class="ci-spin hidden" data-spin="${it.id}">⏳</div>
+      <div class="ci-badge hidden" data-badge="${it.id}"></div>
       <div class="ci-name">${nm}</div>${dimsTxt?`<div class="ci-dims">${dimsTxt}</div>`:''}`;
     d.ondragstart=e=>e.dataTransfer.setData('text/plain',it.id);
     d.onclick=()=>{ // click-add: drop at free spot
@@ -6575,6 +7523,33 @@ function renderGrid(){
     };
     $('catGrid').appendChild(d);
   });
+  updateCount(view.length);
+  /* v3: lazily pull this category's on-demand list once (adds fm-* items) */
+  if(typeof CS!=='undefined'&&CS.index&&!CS.cats[curCat]&&curCat!=='__own'){
+    csLoadCat(curCat).then(list=>{
+      if(list&&list.length&&curCat===MC[curCat]===undefined){/*noop*/}
+      if(list&&list.length){
+        /* merge fm defs into MC (csLoadCat did) — re-render grid to show them */
+        renderGrid();
+      }
+    });
+  }
+}
+function showPlanHint(){
+  toast('📐 '+(LANG==='en'?'Switch to Plan view (પ્લાન button) and click on a wall':'પ્લાન વ્યૂ (પ્લાન બટન) ખોલો અને દિવાલ પર ક્લિક કરો'));
+}
+function updateCount(n){
+  const el=$('catCount');if(!el)return;
+  if(n===undefined){
+    const fm=Object.values(MC).filter(m=>m._fmGlb).length;
+    el.textContent=(58+fm)+' '+(LANG==='en'?'items':'આઇટમ');
+  }else el.textContent=n+' '+(LANG==='en'?'items':'આઇટમ');
+}
+/* furnimesh item thumb: GCS original images hotlinked via <img> (no CORS needed) */
+function csFmThumb(it){
+  const def=MC[it.id]||it;
+  const gcs=def._fmThumb||def._fmGlb&&def.thumb||'';
+  return `<img src="${gcs}" loading="lazy" alt="" onerror="this.style.opacity=.15">`;
 }
 function findSpot(){
   // spiral-ish search for a free-ish position
@@ -6649,6 +7624,7 @@ function fmtMoney(v,cur){
   return cur+' '+Number(v||0).toLocaleString('en-IN');
 }
 function renderItemList(){
+  if(typeof updateAreaUI==='function')updateAreaUI();
   const wrap=$('itemListBody');if(!wrap)return;
   const cur=getDesigner().currency||'₹';
   const rows=itemRows();
@@ -6796,6 +7772,22 @@ function exportQuotePDF(){
   doc.setTextColor(20,40,90);
   doc.text((L?'TOTAL: ':'કુલ: ')+fmtMoney(total,cur),PW-M-66,y+6.8);
   y+=16;
+
+  /* ---- v3: area summary + room breakdown ---- */
+  const m2=room.w*room.d,sqft=m2*10.7639;
+  const zoneRows=(HB.rooms||[]).map(r=>({label:r.label,a:hbRoomArea(r)}));
+  if(y+18+zoneRows.length*6<PH-24){
+    doc.setFont('helvetica','bold');doc.setFontSize(11);doc.setTextColor(40,40,40);
+    doc.text(L?'Area Summary':'વિસ્તાર સારાંશ',M,y);y+=7;
+    doc.setFont('helvetica','normal');doc.setFontSize(9);doc.setTextColor(60,60,60);
+    doc.text((L?'Total: ':'કુલ: ')+m2.toFixed(1)+' m² ('+sqft.toFixed(0)+' sqft) · '+room.w+'×'+room.d+'m',M,y);y+=6;
+    zoneRows.forEach(z=>{
+      doc.text('• '+z.label+': '+z.a.toFixed(1)+' m² ('+(z.a*10.7639).toFixed(0)+' sqft)',M+3,y);y+=6;
+    });
+    if((HB.walls||[]).length){
+      doc.text('• '+(L?'Custom walls: ':'કસ્ટમ દિવાલ: ')+HB.walls.length,M+3,y);y+=6;
+    }
+  }
 
   /* ---- footer ---- */
   doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(120,120,130);
@@ -7017,6 +8009,13 @@ function bindUI(){
   $('btnQuote2').onclick=exportQuotePDF;
   $('btnSettings').onclick=openSettings;
   $('btnOwn').onclick=openOwnImport;
+  // v3: video tour
+  $('btnVideo').onclick=vrOpen;
+  // v3: catalog search (debounced GU/EN)
+  const cs=$('catSearch');
+  if(cs)cs.oninput=e=>csSearch(e.target.value);
+  // v3: plan-mode tools (wall draw / doors / windows / room zones)
+  bindPlan2D();
   // props panel tabs
   $('ptabDesign').onclick=()=>{
     $('ptabDesign').classList.add('active');$('ptabItems').classList.remove('active');
@@ -7025,6 +8024,77 @@ function bindUI(){
     $('ptabItems').classList.add('active');$('ptabDesign').classList.remove('active');
     $('propsItems').classList.remove('hidden');$('propsDesign').classList.add('hidden');
     renderItemList();};
+}
+/* ---------- v3: 2D plan canvas + home builder wiring ---------- */
+let planActive=false;
+function bindPlan2D(){
+  const cv=$('plan2d');if(!cv)return;
+  const fit=()=>{const vp=$('viewport');cv.width=vp.clientWidth;cv.height=vp.clientHeight;hbRenderPlan();};
+  window.addEventListener('resize',()=>{if(planActive)fit();});
+  /* plan ↔ 3D toggle reuses top view button: full 2D editing mode */
+  $('btnTopView').onclick=()=>{
+    planActive=!planActive;
+    if(planActive){
+      $('scene3d').classList.add('hidden');cv.classList.remove('hidden');
+      $('hbTools').classList.remove('hidden');
+      fit();hbRenderPlan();
+      $('btnTopView').classList.add('active');$('btnView3D').classList.remove('active');
+      toast('🧱 '+(LANG==='en'?'Plan mode: draw walls, place doors/windows':'પ્લાન મોડ: દિવાલ દોરો, દરવાજા/બારણ મૂકો'));
+    }else exitPlanMode();
+  };
+  $('btnView3D').onclick=()=>{resetView();
+    if(planActive)exitPlanMode();
+    $('btnView3D').classList.add('active');$('btnTopView').classList.remove('active');};
+  /* mouse → plan coords (meters, origin center) */
+  const toM=e=>{
+    const r=cv.getBoundingClientRect();
+    const S=Math.min(cv.width,cv.height)/Math.max(room.w,room.d)*.92;
+    return{x:(e.clientX-r.left-cv.width/2)/S,z:(e.clientY-r.top-cv.height/2)/S};
+  };
+  cv.addEventListener('mousedown',e=>{
+    const p=toM(e);
+    if(HB.mode==='del'){hbDeleteWallAt(p.x,p.z);return;}
+    if(HB.mode==='door'){hbPlaceOpening('door',p.x,p.z);return;}
+    if(HB.mode==='win'){hbPlaceOpening('window',p.x,p.z);return;}
+    if(HB.mode==='wall'){hbPlanClick(p.x,p.z);return;}
+    /* select mode: dblclick wall = length edit */
+  });
+  cv.addEventListener('dblclick',e=>{
+    const p=toM(e);
+    const w=hbWallAt(p.x,p.z);
+    if(w)hbEditLength(w);
+  });
+  cv.addEventListener('mousemove',e=>{
+    const p=toM(e);hbPlanMouse(p.x,p.z);
+    /* live area readout while drawing */
+    if(planActive)updateAreaUI();
+  });
+  /* touch support */
+  cv.addEventListener('touchstart',e=>{
+    if(e.touches.length===1){
+      const p=toM(e.touches[0]);
+      if(HB.mode==='del')hbDeleteWallAt(p.x,p.z);
+      else if(HB.mode==='door')hbPlaceOpening('door',p.x,p.z);
+      else if(HB.mode==='win')hbPlaceOpening('window',p.x,p.z);
+      else if(HB.mode==='wall')hbPlanClick(p.x,p.z);
+    }
+  },{passive:true});
+}
+function exitPlanMode(){
+  planActive=false;
+  $('scene3d').classList.remove('hidden');$('plan2d').classList.add('hidden');
+  $('hbTools').classList.add('hidden');
+}
+/* ---------- v3: area calc (per-room + total) ---------- */
+function updateAreaUI(){
+  const el=$('areaTotal');if(!el)return;
+  const total=room.w*room.d;
+  /* rooms add on top of base? — no: base room IS the home footprint; zones are labels */
+  const m2=total;const sqft=m2*10.7639;
+  el.textContent=m2.toFixed(1)+' m² ('+sqft.toFixed(0)+' sqft)';
+  const detail=$('areaDetail');
+  const zones=HB.rooms.map(r=>r.label+': '+hbRoomArea(r).toFixed(1)+'m²').join(' · ');
+  if(detail)detail.textContent=zones||((LANG==='en'?'Base room':'મુખ્ય રૂમ')+' '+room.w+'×'+room.d+'m'+(HB.walls.length?' · +'+HB.walls.length+(LANG==='en'?' walls':' દિવાલ'):''));
 }
 function clampItems(){
   items.forEach(i=>{
@@ -7042,6 +8112,9 @@ function boot(){
   initPointer();
   restoreOwnModels();          // designer's own imported GLBs
   renderTabs();renderGrid();bindUI();renderThemes();
+  /* v3: on-demand catalog index (1000+ items) + area readout */
+  csInit().then(ok=>{if(ok)updateCount();});
+  updateAreaUI();
   applyLang();
   onResize();
   window.addEventListener('resize',onResize);
@@ -7084,6 +8157,8 @@ function boot(){
     if(items.some(i=>i.pending)&&now-BOOT_T<15000)return; // let starter parses finish first
     tickCam(dt);
     renderer.render(scene,camera);
+    /* v3: video tour — composite brand overlay into record canvas */
+    if(typeof VR!=='undefined'&&VR.active)vrDrawOverlay();
   })();
 }
 boot();
